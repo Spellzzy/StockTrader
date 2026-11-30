@@ -536,7 +536,7 @@ def test_strategy_editor_save_list_reload_and_delete(client, isolate_config, tmp
     isolate_config["strategies"]["dir"] = str(tmp_path)
 
     r = client.post("/api/strategies/save", json={
-        "filename": "web_custom.py", "source": STRATEGY_SOURCE,
+        "filename": "web_custom.py", "source": STRATEGY_SOURCE, "confirm": True,
     })
     assert r.status_code == 200, r.text
     data = r.json()["data"]
@@ -552,7 +552,7 @@ def test_strategy_editor_save_list_reload_and_delete(client, isolate_config, tmp
     assert files[0]["strategies"][0]["name"] == "web_custom"
     assert files[0]["error"] == ""
 
-    r = client.post("/api/strategies/delete", json={"filename": "web_custom.py"})
+    r = client.post("/api/strategies/delete", json={"filename": "web_custom.py", "confirm": True})
     assert r.status_code == 200
     assert not (tmp_path / "web_custom.py").exists()
     assert "web_custom" not in list_strategy_names()
@@ -569,7 +569,23 @@ def test_strategy_editor_rejects_bad_input(client, isolate_config, tmp_path):
         ("empty.py", "x = 1", "未找到"),
     ]
     for filename, source, keyword in bad_cases:
-        r = client.post("/api/strategies/save", json={"filename": filename, "source": source})
+        r = client.post("/api/strategies/save", json={
+            "filename": filename, "source": source, "confirm": True,
+        })
         assert r.status_code == 400, (filename, r.text)
         assert keyword in r.json()["error"]
     assert r.json()["ok"] is False
+
+
+def test_strategy_editor_requires_confirm(client, isolate_config, tmp_path):
+    isolate_config["strategies"]["dir"] = str(tmp_path)
+
+    r = client.post("/api/strategies/save", json={"filename": "web_custom.py", "source": STRATEGY_SOURCE})
+    assert r.status_code == 400
+    assert "确认" in r.json()["error"]
+    assert not (tmp_path / "web_custom.py").exists()
+
+    (tmp_path / "web_custom.py").write_text(STRATEGY_SOURCE, encoding="utf-8")
+    r = client.post("/api/strategies/delete", json={"filename": "web_custom.py", "confirm": False})
+    assert r.status_code == 400
+    assert (tmp_path / "web_custom.py").exists()

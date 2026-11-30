@@ -177,11 +177,13 @@ async function reloadStrategiesAfterEdit() {
 
 async function saveStrategy() {
   const btn = $('#lab-editor-save');
+  if (!window.confirm('保存后会立即在本机执行这段 Python 代码并启用策略。\n请确认代码来源可信，继续保存？')) return;
   await busy(btn, '保存中…', async () => {
     clearError();
     const d = await post('/api/strategies/save', {
       filename: $('#lab-editor-filename').value.trim(),
       source: $('#lab-editor-code').value,
+      confirm: true,
     });
     $('#lab-editor-hint').textContent = '已保存并启用 ' + (d.strategies || []).map(s => s.name).join('、');
     await Promise.all([loadStrategyFiles(d.filename), reloadStrategiesAfterEdit()]);
@@ -192,10 +194,11 @@ async function saveStrategy() {
 async function deleteStrategy() {
   const filename = $('#lab-editor-files').value;
   if (!filename) { $('#lab-editor-hint').textContent = '请先选择已有策略文件'; return; }
+  if (!window.confirm(`确定删除策略文件 ${filename}？删除后不可恢复。`)) return;
   const btn = $('#lab-editor-delete');
   await busy(btn, '删除中…', async () => {
     clearError();
-    await post('/api/strategies/delete', { filename });
+    await post('/api/strategies/delete', { filename, confirm: true });
     $('#lab-editor-hint').textContent = '已删除 ' + filename;
     await Promise.all([loadStrategyFiles(), reloadStrategiesAfterEdit()]);
   });

@@ -29,6 +29,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app import __version__
 from app.config import PROJECT_ROOT, get_config
+from app.web import security
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +58,25 @@ async def _no_cache_static(request: Request, call_next):
             if header in response.headers:
                 del response.headers[header]
     return response
+
+
+@app.middleware("http")
+async def _request_guard(request: Request, call_next):
+    """Host 白名单 + 写请求同源/令牌校验（详见 app/web/security.py）"""
+    headers = request.headers
+    reason = security.check_host(headers.get("host"))
+    if reason is None:
+        reason = security.check_write(
+            request.method,
+            headers.get("host"),
+            headers.get("origin"),
+            headers.get("sec-fetch-site"),
+            headers.get(security.TOKEN_HEADER),
+        )
+    if reason is not None:
+        logger.warning(f"已拦截请求 {request.method} {request.url.path}: {reason}")
+        return JSONResponse(status_code=403, content={"ok": False, "error": reason})
+    return await call_next(request)
 
 
 # ==================== 通用工具 ====================
@@ -798,6 +818,16 @@ async def strategies() -> dict:
 class StrategyFileRequest(BaseModel):
     filename: str
     source: str = ""
+    confirm: bool = False
+
+
+def _require_strategy_confirm(req: StrategyFileRequest, action: str) -> None:
+    """策略文件会被本进程直接 import 执行，保存 / 删除都必须显式确认"""
+    if not req.confirm:
+        raise HTTPException(
+            status_code=400,
+            detail=f"{action}策略需要显式确认：策略文件是会在本机执行的 Python 代码",
+        )
 
 
 @app.get("/api/strategies/files")
@@ -813,6 +843,7 @@ async def strategy_save(req: StrategyFileRequest) -> dict:
     """保存策略源码并立即热重载注册表"""
     from app.services.strategy import save_custom_strategy
 
+    _require_strategy_confirm(req, "保存")
     try:
         return ok(await run_in_threadpool(save_custom_strategy, req.filename, req.source))
     except ValueError as e:
@@ -824,6 +855,7 @@ async def strategy_delete(req: StrategyFileRequest) -> dict:
     """删除自定义策略文件并热重载注册表"""
     from app.services.strategy import delete_custom_strategy
 
+    _require_strategy_confirm(req, "删除")
     try:
         return ok(await run_in_threadpool(delete_custom_strategy, req.filename))
     except ValueError as e:
@@ -1536,4 +1568,4 @@ async def index():
     # 给 <script src> / <link href> 的静态资源加 ?v=内容版本号
     html = re.sub(r'(?<=src="/static/)([\w.-]+)(?=")', rf'\g<1>?v={version}', html)
     html = re.sub(r'(?<=href="/static/)([\w.-]+)(?=")', rf'\g<1>?v={version}', html)
-    return HTMLResponse(content=html)
+    return HTMLResponse(content=security.inject_token(html))

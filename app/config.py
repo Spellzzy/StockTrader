@@ -71,6 +71,7 @@ DEFAULT_CONFIG = {
         "host": "127.0.0.1",   # 只绑本机，不暴露局域网
         "port": 8765,
         "open_browser": True,
+        "allowed_hosts": [],   # 额外放行的 Host（默认只放行本机地址，防 DNS rebinding）
     },
     "broker": {
         "enabled": False,            # kill switch：默认拒绝真实提交，只出草稿

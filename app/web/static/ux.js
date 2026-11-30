@@ -108,9 +108,13 @@
     if (cacheable) setBusy(true, '计算中…可点「取消」中止');
 
     try {
+      const meta = document.querySelector && document.querySelector('meta[name="stock-ai-token"]');
       const res = await fetch(path, Object.assign({}, options, {
         method, signal: ctrl.signal,
-        headers: Object.assign({ 'Content-Type': 'application/json' }, options.headers || {}),
+        headers: Object.assign({
+          'Content-Type': 'application/json',
+          'X-StockAI-Token': (meta && meta.content) || '',
+        }, options.headers || {}),
       }));
       let payload;
       try { payload = await res.json(); }

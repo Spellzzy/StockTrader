@@ -101,6 +101,8 @@ stock-ai doctor
 | 不知道该干嘛 | `stock-ai doctor`，或看总览页「下一步建议」 |
 | 行情空白 / 提示数据源不可用 | `stock-ai doctor` 检查 `stock-data`；缺了就安装并配置 `stock_data.bin_path` |
 | 页面报 500 或提示重启服务 | 拉取新代码后旧 Web 进程仍是旧模块，关掉窗口重新双击启动脚本即可 |
+| 保存时提示「会话令牌无效」 | Web 服务重启过，旧页面的令牌失效，刷新页面即可 |
+| 提示「Host 不是本机地址」 | 默认只允许 `127.0.0.1` / `localhost` 访问；确需局域网访问时在 `config.yaml` 的 `web.allowed_hosts` 加入该地址 |
 | 找不到某个命令 | `stock-ai commands` 是完整索引；`<命令> --help` 看参数 |
 | 升级后旧库报字段缺失 | `./venv/bin/python -m pip install -r requirements-dev.txt` 后执行 `alembic stamp head`（alembic 只在开发依赖里） |
 | LLM 分析 / 消息推送没反应 | 这两项默认不配置：LLM 密钥为空、7 个推送渠道全关。属可选能力，不影响记录、统计、回测 |

@@ -562,9 +562,16 @@ globalThis.loadTodayDigest = loadTodayDigest;
 globalThis.openTodayDigestReport = openTodayDigestReport;
 
 /* ---------------- 公共能力（供 p1.js 复用） ---------------- */
+/* 写请求必须带首页 <meta> 下发的会话令牌（服务端拦截跨站 / 无令牌的写请求） */
+function sessionToken() {
+  const meta = document.querySelector && document.querySelector('meta[name="stock-ai-token"]');
+  return (meta && meta.content) || '';
+}
+
 async function post(path, body) {
   const res = await fetch(path, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-StockAI-Token': sessionToken() },
     body: JSON.stringify(body || {}),
   });
   let payload;
