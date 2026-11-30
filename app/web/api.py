@@ -243,6 +243,14 @@ async def overview() -> dict:
     return ok(data)
 
 
+@app.get("/api/onboarding")
+async def onboarding() -> dict:
+    """总览「下一步建议」：与 stock-ai doctor 共用同一套检查口径"""
+    from app.services.doctor_service import get_onboarding
+
+    return ok(await run_in_threadpool(get_onboarding))
+
+
 @app.get("/api/quote")
 async def quote(codes: str = Query(..., description="股票代码，逗号或空格分隔")) -> dict:
     from app.models.stock import parse_stock_codes

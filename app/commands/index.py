@@ -53,6 +53,7 @@ CATEGORIES = [
     ]),
     ("报告与其他", [
         ("web", "启动本地 Web 界面（双击 启动.bat 亦可）"),
+        ("doctor", "环境自检 + 下一步建议（第一个该跑的命令）"),
         ("report / rp", "HTML 可视化报告"), ("commands / cmd", "本索引"),
         ("show --wide / q --wide", "显示全部表格列"),
         ("notify-list", "推送渠道状态"), ("init", "初始化数据库"),

@@ -1,167 +1,208 @@
-# 📈 Stock Trader AI - AI辅助股票交易工具
+# 📈 Stock Trader AI
 
-一个 Python 工具，用于 **记录交易、统计分析、复盘回归、AI预测**，支持 A股/港股/美股多市场。
-命令行、全屏 TUI、本地 Web 界面三种入口；**普通用户双击 `启动.bat` 即可打开图形界面**。
+一个本地运行的个人交易工作台：记录交易、跟踪持仓、复盘统计、生成日报与参考价，也提供 AI 预测、策略回测与实验室。支持 A 股 / 港股 / 美股，数据全部存在本机 `data/` 目录。
 
-> **v0.2.0（2026-10-31）** 主要变化：修正回测前视偏差与模型数据泄漏，新增模拟盘、
-> 组合回测、可视化报告与测试体系。详见 [docs/ROADMAP.md](docs/ROADMAP.md)。
->
-> ⚠️ 升级注意：回测默认改为「信号次日开盘成交」（旧口径用 `--fill close` 可复现），
-> 回测收益会与 v0.1.x 不同；已有数据库请先执行 `alembic stamp head`。
+有三种入口：**本地 Web 界面**（推荐）、**CLI 命令**、**TUI 全屏面板**。三者共用同一份数据库。
 
-## ✨ 功能特性
+> **第一次用？只做两件事**：跑 `stock-ai doctor`，然后按它给的「下一步建议」做。
+> Web 总览页顶部有同一套建议卡片，做完会自动收起。
 
-- 📝 **交易记录** — 记录买入/卖出操作，支持 CSV 导入导出
-- ✏️ **持仓手工校正** — 可直接改数量/成本价并锁定，重建持仓时不会被覆盖；支持解锁与全量重建
-- 📊 **统计分析** — 胜率、盈亏比、最大回撤、夏普比率等
-- 📈 **行情数据** — 实时行情、K线、分时、财务报表（基于 stock-data）
-- ⭐ **自选股/收藏列表** — 关注感兴趣的股票，一键查看所有自选股实时行情
-- 🔄 **复盘回归** — 按日/周/月生成交易复盘报告
-- 🎨 **数据可视化** — K线图、收益曲线、持仓分布图
-- 🔮 **AI 预测** — ML (RandomForest + XGBoost) + DL (LSTM + Transformer) 涨跌预测；另有「今日目标最高价」统计区间（盘前/盘中自适应 + 触及概率 + walk-forward 回测质量，不训练模型）
-- 🧠 **LLM 分析** — 大语言模型综合四维（技术+基本+资金+消息面）深度分析报告
-- 🔔 **实时预警** — 14种条件预警（价格/涨跌幅/RSI/MACD/KDJ/布林带/均线等）
-- 👀 **实时看盘** — 自动刷新行情 + 预警检测，支持自选股监控
-- 📈 **策略回测** — 7种内置策略回测引擎，多策略对比，完整绩效报告+可视化图表
-- 🔬 **策略实验室** — `signal-report` 信号质量/样本内外衰减、`optimize` 参数网格 + rolling walk-forward
-- 🛡️ **预测质量闸门** — 模型准确率低于随机基线时自动降权、限星并标注「无预测能力」
-- 🎯 **选股引擎** — 可配置条件组合（MA/量能/RSI/MACD/板块强弱等），支持自选股/持仓/全A股扫描
-- 🔎 **全市场摘选** — 批量行情预筛把全 A 从上千只降到几百只再跑条件评估，结果落库、日报自动附带「今日摘选」段；Web 页面支持后台扫描进度/取消与历史回看
-- 📬 **消息推送** — 7种渠道（Server酱/PushPlus/钉钉/飞书/Telegram/邮件/企业微信），预警触发自动推送
-- 💼 **模拟盘** — 不涉真实资金的虚拟交易，规则与回测一致（T+1、整手、费率）
-- 🧾 **订单编排**（⏸ 暂不开放）— 半自动执行层已实现但冻结，CLI 入口默认关闭
-- 🌐 **本地 Web 界面** — `stock-ai web` / 双击 `启动.bat`：12 个页面（8 只读 + 交易录入/预警/模拟盘/设置），纯内置资源无需联网构建；写操作带二次确认与幂等键，密钥脱敏；个股详情抽屉（点任意表格代码即开：五档盘口/内外盘/估值市值、蜡烛图+成交量+均线多周期切换、资金流/新闻/公司资料）；`Ctrl+K` 命令面板、自动刷新、表格排序筛选导出、代码快捷选择、慢任务缓存与取消
-- 📄 **可视化报告** — `stock-ai report` 生成单文件 HTML（图表内嵌，可直接分享）
-- 🧪 **测试与 CI** — pytest + ruff + pre-commit + GitHub Actions，覆盖率 35%
+---
 
-## 📦 安装
+## 🚀 五分钟上手
+
+### 1. 安装（只需一次）
 
 ```bash
-# 进入项目目录
-cd stock-trader-ai
-
-# 创建虚拟环境（推荐）
-python -m venv venv
-venv\Scripts\activate  # Windows
-
-# 安装依赖
-pip install -r requirements.txt
-
-# 安装为命令行工具（开发模式）
-pip install -e .
+cd StockTrader
+python3 -m venv venv                                  # Windows: python -m venv venv
+./venv/bin/python -m pip install -r requirements.txt  # Windows: venv\Scripts\python -m pip ...
+./venv/bin/python -m pip install -e .                 # 安装 stock-ai 命令
+stock-ai init                                         # 可选：创建数据目录（CLI 运行时也会自动建库）
+cp config.yaml.example config.yaml                    # 可选；不复制也能用内置默认配置
 ```
 
-## 🚀 快速开始
+- Python ≥ 3.10。行情功能依赖外部的 `stock-data` 可执行文件，需自行安装并让它在 PATH 里，或在 `config.yaml` 里设置 `stock_data.bin_path`。
+- 只开 Web 界面的话，装完依赖即可，不必 `pip install -e .`：`start.command` / `启动.bat` 直接调用 `python -m app.cli web`。
+
+### 2. 自检
 
 ```bash
-# 记录一笔交易
-stock-ai trade add --code sh600519 --action buy --price 1800.5 --quantity 100 --reason "底部放量突破"
-
-# 查看交易记录
-stock-ai trade list
-
-# 查看持仓
-stock-ai portfolio show
-
-# 添加自选股
-stock-ai star sh600519 --note "长期关注"
-
-# 查看自选股列表（带实时行情）
-stock-ai stars
-
-# 获取实时行情
-stock-ai market quote sh600519
-
-# 获取K线数据
-stock-ai market kline sh600519 --period day --count 20
-
-# 统计分析
-stock-ai analysis summary
-
-# AI 预测
-stock-ai predict sh600519      # 综合预测报告
-stock-ai scan                  # 扫描自选股信号排名
-
-# 预警监控
-stock-ai alert-add sh600519 price_above -t 1900   # 价格突破1900提醒
-stock-ai alert-add sz000985 macd_cross -r          # MACD金叉提醒(可重复)
-stock-ai alert-list                                 # 查看预警规则
-stock-ai alert-check                                # 立即检测一次
-stock-ai watch                                      # 实时看盘(自选股)
-
-# 可视化图表
-stock-ai chart pnl          # 收益曲线
-stock-ai chart kline sh600519  # K线图
-
-# 回测引擎
-stock-ai bt sh600519                     # 默认MACD策略回测
-stock-ai bt sh600519 -s rsi -d 365 -g   # RSI策略回测365天+出图
-stock-ai bt-list                         # 查看可用策略
-stock-ai bt-compare sh600519             # 7个策略全量对比
-
-# 选股引擎（按 config.yaml 中的条件筛选）
-stock-ai sn                              # 扫自选股，买入+卖出双向
-stock-ai sn --side buy --pool watchlist  # 仅买入扫描
-stock-ai sn --pool all_a                 # 扫全A股 (~5000只，首次需构建缓存)
-stock-ai sn-pool-build                   # 构建/查看全A代码缓存
-stock-ai sn --list-conditions            # 列出所有可用条件
+stock-ai doctor
 ```
+
+它会检查配置文件、`stock-data`、数据库与 Alembic 版本标记，并按顺序列出「下一步该做什么」。可选能力（LLM 密钥、推送渠道）只提示、不阻断。`--json` 可输出结构化结果。
+
+### 3. 打开界面
+
+| 系统 | 操作 |
+|------|------|
+| macOS | 双击 `start.command`，或 `./venv/bin/python -m app.cli web` |
+| Windows | 双击 `启动.bat` |
+| 通用 | `stock-ai web` |
+
+浏览器会自动打开 `http://127.0.0.1:8765/`。按 `Ctrl+K`（macOS `⌘K`）打开命令面板，不用记命令。
+
+### 4. 走一遍闭环（约 5 分钟）
+
+在 Web 界面里按顺序点，右侧给出等价的 CLI：
+
+| 步骤 | Web 页面 | CLI |
+|------|----------|-----|
+| ① 加一只自选股 | 行情 | `stock-ai star sh600519 --note "长期关注"` → `stock-ai stars` |
+| ② 看一眼行情 | 行情 / 点表格里的代码开个股详情 | `stock-ai quote sh600519` |
+| ③ 录入第一笔交易 | 录入交易 | `stock-ai buy sh600519 1465.75 100` |
+| ④ 看统计与持仓 | 统计 / 交易持仓 | `stock-ai summary` · `stock-ai show` |
+| ⑤ 出第一份报告 | 报告 | `stock-ai digest-preview`（智能日报预览）· `stock-ai report`（单文件 HTML 报告） |
+
+做完这些，总览页就有内容了：账户卡片、持仓表、最新结构化日报摘要。
+
+### 5. 之后每天
+
+打开 Web 总览看日报摘要即可；需要重新生成时跑 `stock-ai digest`，需要推送时跑 `stock-ai digest-push`（推送渠道默认关闭，需先在 `config.yaml` 启用）。
+
+---
+
+## 🧭 只需要记住这几个命令
+
+| 命令 | 作用 |
+|------|------|
+| `stock-ai doctor` | 环境自检 + 下一步建议 |
+| `stock-ai web` | 打开 Web 界面 |
+| `stock-ai commands` | 完整命令索引（含所有缩写与隐藏子命令组） |
+| `stock-ai star` / `stars` | 加自选 / 看自选 |
+| `stock-ai buy` / `sell` | 录入买卖 |
+| `stock-ai show` / `summary` | 持仓 / 统计摘要 |
+| `stock-ai digest-preview` / `report` | 日报预览 / HTML 报告 |
+| `<任意命令> --help` | 查这个命令的参数 |
+
+> **命令语法统一用扁平式**：`buy`、`quote`、`show`、`summary`。
+> 旧版分组式写法（`stock-ai trade add`、`market quote`、`portfolio show`、`chart pnl`）仍兼容，但那些命令组在 `--help` 里是隐藏的，文档和日常使用一律以扁平命令为准。
+
+---
+
+## 🖥 Web 界面有什么
+
+13 个页面，按侧栏分组：
+
+- **看盘**：总览（账户卡片 + 持仓 + 今日日报 + 下一步建议）、行情（自选实时行情、个股详情抽屉）、统计
+- **分析**：回测、策略实验室（在线自定义策略编辑器 + 买卖信号图）、市场摘选、AI 预测
+- **交易**：交易持仓、录入交易、预警、模拟盘
+- **系统**：设置、报告
+
+通用能力：`Ctrl+K` 命令面板、`?` 快捷键帮助、自动刷新、表格排序/筛选/导出、`#stock=代码` 深链、慢任务缓存与取消、写操作二次确认与幂等键、密钥脱敏。
+
+---
+
+## ❓ 遇到问题先看这里
+
+| 现象 | 处理 |
+|------|------|
+| 不知道该干嘛 | `stock-ai doctor`，或看总览页「下一步建议」 |
+| 行情空白 / 提示数据源不可用 | `stock-ai doctor` 检查 `stock-data`；缺了就安装并配置 `stock_data.bin_path` |
+| 页面报 500 或提示重启服务 | 拉取新代码后旧 Web 进程仍是旧模块，关掉窗口重新双击启动脚本即可 |
+| 找不到某个命令 | `stock-ai commands` 是完整索引；`<命令> --help` 看参数 |
+| 升级后旧库报字段缺失 | `./venv/bin/python -m pip install -r requirements-dev.txt` 后执行 `alembic stamp head`（alembic 只在开发依赖里） |
+| LLM 分析 / 消息推送没反应 | 这两项默认不配置：LLM 密钥为空、7 个推送渠道全关。属可选能力，不影响记录、统计、回测 |
+| 回测收益和旧版本对不上 | v0.2 起默认「信号次日开盘成交」，旧口径用 `--fill close` 复现 |
+| 新增自定义策略不生效 | Web 策略实验室保存后会热重载；旧进程若报 500，重启 Web 服务 |
+
+更详细的说明见 [docs/USER_GUIDE.md](docs/USER_GUIDE.md)，功能规划与已知问题见 [docs/ROADMAP.md](docs/ROADMAP.md)。
+
+---
+
+## ✨ 功能一览
+
+- **交易记录**：买入 / 卖出、CSV 导入导出、持仓手工校正（锁定后不会被重建覆盖）
+- **统计分析**：胜率、盈亏比、最大回撤、夏普比率、月度盈亏、盈亏排名
+- **行情数据**：实时行情、K 线、分时、财务报表、五档盘口、资金流、新闻（基于 stock-data）
+- **自选股**：收藏列表与批量实时行情
+- **可视化**：K 线、收益曲线、持仓分布、胜负统计、策略买卖信号图
+- **智能日报**：结构化摘要、今日参考区间 / 买入 / 卖出 / 止损参考价、今日摘选，7 种渠道推送
+- **AI 预测**：ML（RandomForest + XGBoost）+ DL（LSTM + Transformer），准确率低于随机基线时自动降权；另有不训练模型的「今日目标最高价」统计区间
+- **LLM 分析**：技术 / 基本 / 资金 / 消息面四维深度分析
+- **策略**：7 种内置策略回测、组合回测、信号质量报告、参数网格 + rolling walk-forward、在线自定义策略编辑器（`strategies/` 目录自动注册）
+- **选股 / 摘选**：可插拔条件引擎、全 A 代码池、全市场预筛 + 条件评估 + 落库 + 历史回看
+- **预警与看盘**：14 种条件预警、实时看盘、预警触发推送
+- **模拟盘 / 订单编排**：模拟盘按 T+1、整手、费率规则运行；订单编排层已实现但默认冻结
+- **可视化报告**：`stock-ai report` 生成图表内嵌的单文件 HTML
+- **环境自检**：`stock-ai doctor` + Web 总览引导卡片（同一套判断逻辑）
+
+> ⚠️ 升级注意：已有数据库请先执行 `alembic stamp head`；v0.2 起回测默认改为「信号次日开盘成交」。
+
+---
+
+## 📚 命令速查（附录）
+
+完整索引请用 `stock-ai commands`（110+ 个顶层命令，含缩写）。以下只列常用的正式命令名：
+
+| 分类 | 命令 |
+|------|------|
+| 交易 / 持仓 | `buy` `sell` `trades` `del-trade` `show` `rebuild` |
+| 自选 / 行情 | `star` `unstar` `stars` `search` `quote` `kline` `finance` `profile` `fund` `news` `chip` |
+| 统计 / 图表 | `summary` `monthly` `ranking` `drawdown` `chart-pnl` `chart-kline` `chart-strategy` `chart-portfolio` |
+| 日报 / 推送 | `digest` `digest-preview` `digest-push` `notify-test` `notify-list` |
+| 报告 / 入口 | `report` `web` `dashboard` `commands` `doctor` `init` |
+| AI / 策略 | `predict` `analyze` `train-ai` `scan` `target-high` `bt` `bt-pf` `bt-compare` `signal-report` `optimize` |
+| 选股 / 摘选 | `screen` `sn-pool-build` `scan-market` `scan-history` |
+| 预警 / 看盘 | `alert-add` `alert-list` `alert-check` `watch` |
+
+常用缩写：`b`/`s`/`t`/`w`/`ss`/`sa`/`q`/`k`/`sm`/`p`/`a`/`bt`/`sn`/`dg`/`rp`/`cmd`。
+
+---
 
 ## 📁 项目结构
 
 ```
-stock-trader-ai/
+StockTrader/
 ├── app/
-│   ├── cli.py              # CLI 入口
-│   ├── models/             # 数据模型 (交易/持仓/自选/预警)
-│   ├── db/                 # 数据库层
-│   ├── services/           # 业务逻辑 (交易/持仓/自选/预警/行情/回测/选股/通知)
-│   │   ├── notification/  # 消息推送 (7种渠道)
-│   │   ├── screener_service.py   # 选股引擎 (可插拔条件注册表)
-│   │   └── pool_loader.py        # 全A代码探活+缓存
-│   ├── data/               # 数据获取（stock-data 封装）
-│   ├── ai/                 # AI 预测（ML + DL 模型 + LLM 分析）
-│   └── visualization/      # 可视化图表 (K线/收益曲线/回测权益曲线)
-├── data/                   # 本地数据缓存
-├── config.yaml             # 全局配置
-├── requirements.txt        # 依赖
-└── setup.py                # 安装配置
+│   ├── cli.py              # CLI 入口（扁平命令 + 隐藏子命令组）
+│   ├── commands/           # 各命令模块（含 doctor / web / digest）
+│   ├── config.py           # 默认配置 + config.yaml + .env + 环境变量
+│   ├── db/ models/ domain/ # 数据库、ORM 模型、领域逻辑
+│   ├── data/               # stock-data 封装与行情缓存
+│   ├── services/           # 交易/持仓/自选/预警/回测/策略/日报/通知/自检
+│   ├── ai/                 # ML / DL / LLM
+│   ├── visualization/      # 图表
+│   ├── web/                # FastAPI API + 无构建的原生 JS 前端
+│   └── tui/                # Textual 全屏面板
+├── migrations/             # Alembic 迁移
+├── scripts/                # 定时日报、定时摘选、JS 冒烟
+├── strategies/             # 自定义策略（自动注册）
+├── tests/                  # pytest
+├── data/                   # 本地数据库、缓存、图表、报告、模型（不入库）
+├── config.yaml.example     # 配置样例
+├── start.command / 启动.bat # 一键打开 Web 界面
+└── requirements*.txt       # 运行依赖 / 开发依赖
 ```
 
 ## 🛠 技术栈
 
-- **CLI**: typer + rich
-- **数据库**: SQLite + SQLAlchemy
-- **数据源**: stock-data CLI（A股/港股/美股）
-- **分析**: pandas + numpy
-- **可视化**: matplotlib + plotly
-- **AI**: scikit-learn + xgboost + pytorch (可选)
+typer + rich（CLI）· Textual（TUI）· FastAPI + 原生 JS（Web）· SQLite + SQLAlchemy + Alembic · pandas + numpy · matplotlib + plotly · scikit-learn + xgboost + PyTorch（可选）。
 
 ## 📋 支持的市场
 
 | 市场 | 代码格式 | 示例 |
 |------|---------|------|
-| 沪市A股 | sh + 6位 | sh600519（贵州茅台）|
-| 深市A股 | sz + 6位 | sz000001（平安银行）|
-| 港股 | hk + 5位 | hk00700（腾讯控股）|
-| 美股 | us + 代码 | usAAPL（苹果）|
+| 沪市 A 股 | sh + 6 位 | `sh600519`（贵州茅台） |
+| 深市 A 股 | sz + 6 位 | `sz000001`（平安银行） |
+| 港股 | hk + 5 位 | `hk00700`（腾讯控股） |
+| 美股 | us + 代码 | `usAAPL`（苹果） |
+
+## 🧪 开发
+
+```bash
+./venv/bin/python -m pip install -r requirements-dev.txt
+./venv/bin/python -m pytest -q
+node scripts/js_smoke.mjs        # 前端冒烟（需 Node.js）
+```
 
 ## 📝 更新记录
 
-### 2026-06-10
-- 🎯 **新增选股引擎（Screener）** — 可配置条件组合，从市场筛选符合要求的股票
-  - 14 个内置条件：均线向上/价位/量能/RSI/MACD/多头排列/板块强弱/突破/放量长阴/盈亏比例 等
-  - 三种聚合模式：`all` / `any` / `atleast:N`
-  - 支持自选股 / 持仓 / 全A股 / 本地代码文件 / 直接代码列表 多种股票池
-  - 全A扫描：代码段穷举探活 + 本地缓存（默认7天有效）+ 多线程并发拉K线
-  - 命令：`stock-ai screen` (`sn`) / `stock-ai sn-pool-build`
-  - 命中结果支持一键推送到所有已配置渠道
-  - 详见 [USER_GUIDE](docs/USER_GUIDE.md#选股引擎screener)
-
-### 2026-04 之前
-- 看盘异动捕捉接入消息推送
-- 大盘指数面板颜色统一走全局主题
-- 智能日报、回测引擎、AI 预测、消息推送等核心能力
+- **2026-11**：新增环境自检 `doctor` 与 Web 总览「下一步建议」；README 改为 5 分钟上手闭环并统一扁平命令语法。
+- **2026-11**：策略实验室支持在线自定义策略编辑器、`strategies/` 自动注册与买卖信号图；智能日报加入买入 / 卖出 / 低价 / 止损参考价；总览展示最新结构化日报摘要。
+- **2026-10（v0.2.0）**：修正回测前视偏差与模型数据泄漏，新增模拟盘、组合回测、可视化报告与测试体系。
+- **2026-06**：选股引擎（14 个条件、多种股票池、全 A 缓存）。
 
 ## 📄 License
 

@@ -57,6 +57,49 @@ function card(k, v, color = '', hint = '') {
     <div class="v ${color}">${v}</div>${hint ? `<div class="hint">${esc(hint)}</div>` : ''}</div>`;
 }
 
+/* ---------------- 下一步建议（与 stock-ai doctor 同源） ---------------- */
+const ONBOARDING_TAB_LABELS = {
+  settings: '去设置', market: '去行情', write: '去录入',
+  reports: '去报告', predict: '去预测',
+};
+
+async function loadOnboarding() {
+  const card = $('onboarding-card');
+  if (!card) return;
+  const d = await api('/api/onboarding');
+  const steps = (d && d.steps) || [];
+  const shown = steps.slice(0, 3);
+  if (!shown.length) { card.classList.add('hidden'); return; }
+
+  const counter = $('onboarding-count');
+  if (counter) counter.textContent = d.pending > shown.length ? `（共 ${d.pending} 项，先做这 3 项）` : '';
+  $('onboarding-steps').innerHTML = shown.map((s, i) => {
+    const tab = s.tab || '';
+    const label = ONBOARDING_TAB_LABELS[tab] || '前往';
+    return `<div class="onboarding-step">
+      <span class="onboarding-num">${i + 1}</span>
+      <div class="onboarding-body">
+        <div class="onboarding-title">${esc(s.title)}</div>
+        <div class="dim">${esc(s.why)}</div>
+        ${s.cmd ? `<code class="onboarding-cmd">${esc(s.cmd)}</code>` : ''}
+      </div>
+      ${tab ? `<button type="button" class="btn ghost" data-goto-tab="${esc(tab)}">${label}</button>` : ''}
+    </div>`;
+  }).join('');
+  card.classList.remove('hidden');
+}
+
+$('onboarding-card').addEventListener('click', (e) => {
+  const btn = e.target && e.target.closest && e.target.closest('[data-goto-tab]');
+  if (!btn || !btn.dataset.gotoTab) return;
+  const tab = btn.dataset.gotoTab;
+  if (window.ST && typeof window.ST.goTab === 'function') window.ST.goTab(tab);
+  else {
+    const el = document.querySelector('.tab[data-tab="' + tab + '"]');
+    if (el && typeof el.click === 'function') el.click();
+  }
+});
+
 /* ---------------- 总览 ---------------- */
 async function loadOverview() {
   const d = await api('/api/overview');
@@ -97,6 +140,7 @@ async function loadOverview() {
     }).join('');
   }
   await loadTodayDigest();
+  try { await loadOnboarding(); } catch (e) { /* 引导卡片失败不影响总览 */ }
 }
 
 /* ---------------- 行情 ---------------- */

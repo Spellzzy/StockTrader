@@ -1168,6 +1168,11 @@ from app.commands.forecast import register_forecast_commands
 
 register_forecast_commands(app)
 
+# ==================== 环境自检（从 commands/doctor.py 加载）====================
+from app.commands.doctor import register_doctor_commands
+
+register_doctor_commands(app)
+
 
 if __name__ == "__main__":
     app()
