@@ -39,6 +39,12 @@ def is_star_market(code: str) -> bool:
     c = code.strip().lower()
     return c.startswith(("sh688", "sh689", "688", "689"))
 
+
+def is_gem_market(code: str) -> bool:
+    """创业板：300xxx / 301xxx（normalize 后为 sz 前缀）"""
+    c = code.strip().lower()
+    return c.startswith(("sz300", "sz301", "300", "301"))
+
 # market_scan 中需要透传给 ScreenerService 的键
 _SCREENER_KEYS = (
     "min_kline", "kline_count", "max_workers", "max_kline_age_days",
@@ -50,7 +56,7 @@ _HASH_KEYS = (
     "pool", "batch_size", "candidate_limit", "min_amount_wan",
     "min_price", "max_price", "max_change_pct", "exclude_st",
     "exclude_delisted", "top_n", "side", "max_workers", "kline_count",
-    "mode", "rules", "inherit_screener", "exclude_star",
+    "mode", "rules", "inherit_screener", "exclude_star", "exclude_gem",
 )
 
 # 全市场摘选的默认规则：与「自选股选股」场景不同，大池需要宽进严出。
@@ -83,6 +89,8 @@ def build_report(result: dict) -> str:
     ]
     if result.get("star_excluded"):
         lines.insert(3, f"- 跳过科创板：**{result['star_excluded']} 只**（688/689）")
+    if result.get("gem_excluded"):
+        lines.insert(3, f"- 跳过创业板：**{result['gem_excluded']} 只**（300/301）")
     if not hits:
         lines.append("本次没有股票满足当前条件组合。")
     else:
@@ -192,12 +200,17 @@ class MarketScanService:
         既避免无谓的子进程调用，也保证它们不会进入条件评估。
         """
         universe = len(codes)
-        star_excluded = 0
+        star_excluded = gem_excluded = 0
         if self.cfg.get("exclude_star", False):
             filtered = [c for c in codes if not is_star_market(c)]
             star_excluded = universe - len(filtered)
             codes = filtered
             logger.info(f"跳过科创板 {star_excluded} 只")
+        if self.cfg.get("exclude_gem", False):
+            before = len(codes)
+            codes = [c for c in codes if not is_gem_market(c)]
+            gem_excluded = before - len(codes)
+            logger.info(f"跳过创业板 {gem_excluded} 只")
 
         batch_size = max(1, int(self.cfg.get("batch_size", 50)))
         rows: list[dict] = []
@@ -230,6 +243,7 @@ class MarketScanService:
         return [r["code"] for r in candidates], {
             "universe": universe,
             "star_excluded": star_excluded,
+            "gem_excluded": gem_excluded,
             "quoted_pass": len(rows),
             "candidates": len(candidates),
         }
@@ -386,6 +400,7 @@ class MarketScanService:
             "params_hash": params_hash,
             "universe_count": stats["universe"],
             "star_excluded": stats.get("star_excluded", 0),
+            "gem_excluded": stats.get("gem_excluded", 0),
             "quoted_pass": stats["quoted_pass"],
             "candidate_count": stats["candidates"],
             "scanned_count": len(candidates),

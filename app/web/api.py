@@ -1480,6 +1480,25 @@ async def scan_latest() -> dict:
     )})
 
 
+@app.get("/api/daily-picks")
+async def daily_picks(limit: int = Query(20, ge=1, le=100)) -> dict:
+    """每日 Top5 摘选与次日表现复盘历史"""
+    from app.services.daily_pick_service import DailyPickService
+
+    rows = await run_in_threadpool(lambda: DailyPickService().list_records(limit))
+    return ok({"rows": rows})
+
+
+@app.get("/api/daily-pick/{record_id}")
+async def daily_pick_detail(record_id: int) -> dict:
+    from app.services.daily_pick_service import DailyPickService
+
+    row = await run_in_threadpool(lambda: DailyPickService().get_record(record_id))
+    if row is None:
+        raise HTTPException(status_code=404, detail="记录不存在")
+    return ok({"record": row})
+
+
 # ==================== AI 预测：模型准备 ====================
 
 class TrainStartWrite(WriteBase):

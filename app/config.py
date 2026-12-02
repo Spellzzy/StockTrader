@@ -67,6 +67,14 @@ DEFAULT_CONFIG = {
         "enabled": True,
         "dir": "./strategies",
     },
+    "daily_pick": {
+        # 每日全A摘选 Top N + 次日表现复盘；板块剔除在这里固定，不受 Web 手动扫描影响
+        "top_n": 5,
+        "exclude_star": True,
+        "exclude_gem": True,
+        "pool": "all_a",
+        "candidate_limit": 600,
+    },
     "web": {
         "host": "127.0.0.1",   # 只绑本机，不暴露局域网
         "port": 8765,

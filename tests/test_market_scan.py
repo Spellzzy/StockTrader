@@ -263,6 +263,68 @@ def test_params_hash_includes_exclude_star(svc):
     assert svc.params_hash() != a
 
 
+def test_is_gem_market_recognises_300_and_301_only():
+    from app.services.market_scan_service import is_gem_market
+
+    assert is_gem_market("sz300001") is True
+    assert is_gem_market("sz301099") is True
+    assert is_gem_market("300001") is True
+    for code in ("sh600001", "sz000001", "sh688001", "sz002001"):
+        assert is_gem_market(code) is False
+
+
+def test_exclude_gem_filters_before_quote(svc, monkeypatch):
+    seen = []
+    extra = dict(QUOTES)
+    extra.update({
+        "sz300001": _quote("sz300001", "创业板", amount=99999),
+        "sz301002": _quote("sz301002", "创业板注册制", amount=99999),
+        "sh688001": _quote("sh688001", "科创股", amount=99999),
+    })
+
+    def fake_quote(self, *codes, **kw):
+        seen.extend(codes)
+        return {c: extra[c] for c in codes if c in extra}
+
+    monkeypatch.setattr(FakeClient, "quote", fake_quote)
+    codes = ["sh600001", "sz300001", "sz301002", "sh688001"]
+    svc.cfg["exclude_gem"] = True
+
+    candidates, stats = svc.prefilter(codes)
+    assert stats["gem_excluded"] == 2
+    assert "sz300001" not in seen and "sz301002" not in seen
+    assert "sh688001" in seen          # 未开 exclude_star，科创板仍保留
+    assert "sh600001" in candidates
+
+
+def test_exclude_both_boards(svc):
+    svc.cfg["exclude_star"] = True
+    svc.cfg["exclude_gem"] = True
+    _, stats = svc.prefilter(
+        ["sh600001", "sh688001", "sz300001", "sz301002", "sz002001"]
+    )
+    assert stats["star_excluded"] == 1 and stats["gem_excluded"] == 2
+    assert stats["universe"] == 5
+
+
+def test_params_hash_includes_exclude_gem(svc):
+    a = svc.params_hash()
+    svc.cfg["exclude_gem"] = True
+    assert svc.params_hash() != a
+
+
+def test_report_shows_gem_excluded():
+    from scripts.scheduled_screen import build_report
+
+    text = build_report({
+        "generated_at": "2026-11-05T15:30:00", "pool": "all_a",
+        "universe_count": 5000, "gem_excluded": 900,
+        "candidate_count": 600, "hit_count": 2, "duration_seconds": 12.3,
+        "hits": [],
+    })
+    assert "跳过创业板" in text and "900" in text
+
+
 def test_report_shows_star_excluded():
     from scripts.scheduled_screen import build_report
 

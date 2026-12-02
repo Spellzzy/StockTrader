@@ -4,7 +4,7 @@
 (() => {
   const ST = window.ST;
   const { $, api, post, fmt, esc, card, tableRows, toast,
-          showError, clearError, register } = ST;
+          showError, clearError, register, signed, cls } = ST;
   let currentTaskId = null;
   let pollTimer = null;
 
@@ -233,9 +233,47 @@
     }
   }
 
+  async function loadDailyPicks() {
+    const d = await api('/api/daily-picks?limit=20').catch(() => ({ rows: [] }));
+    tableRows($('#daily-pick-history'), (d.rows || []).map(r => `<tr>
+      <td>${esc(r.pick_date)}</td><td>${esc(r.review_date || '待复盘')}</td>
+      <td class="num">${(r.picks || []).length}</td>
+      <td class="num ${cls(r.avg_open_pct)}">${r.avg_open_pct == null ? '-' : signed(r.avg_open_pct) + '%'}</td>
+      <td class="num ${cls(r.avg_close_pct)}">${r.avg_close_pct == null ? '-' : signed(r.avg_close_pct) + '%'}</td>
+      <td class="num">${r.up_count == null ? '-' : r.up_count}</td>
+      <td class="num">${r.win_rate == null ? '-' : fmt(r.win_rate, 0) + '%'}</td>
+      <td><button class="btn ghost" data-pick="${r.id}">查看</button></td>
+    </tr>`).join(''), 8, '暂无每日摘选记录，先跑一次定时脚本');
+  }
+
+  async function showDailyPick(id) {
+    const d = await api('/api/daily-pick/' + encodeURIComponent(id));
+    const r = d.record || {};
+    const items = (r.review || {}).items || [];
+    const picks = r.picks || [];
+    const rows = items.length ? items.map(it => `<tr>
+      <td>${esc(it.code)}</td><td>${esc(it.name)}</td>
+      <td class="num">${fmt(it.base_price)}</td>
+      <td class="num">${it.next_open == null ? '-' : fmt(it.next_open)}</td>
+      <td class="num">${it.next_close == null ? '-' : fmt(it.next_close)}</td>
+      <td class="num ${cls(it.open_pct)}">${it.open_pct == null ? '行情缺失' : signed(it.open_pct) + '%'}</td>
+      <td class="num ${cls(it.close_pct)}">${it.close_pct == null ? '-' : signed(it.close_pct) + '%'}</td>
+    </tr>`).join('') : picks.map(p => `<tr>
+      <td>${esc(p.code)}</td><td>${esc(p.name)}</td>
+      <td class="num">${fmt(p.price)}</td><td class="num">待复盘</td>
+      <td class="num">待复盘</td><td class="num">待复盘</td><td class="num">待复盘</td>
+    </tr>`).join('');
+    $('#daily-pick-detail').innerHTML = `
+      <div class="result-box"><h3>${esc(r.pick_date)} · 复盘 ${esc(r.review_date || '待复盘')}</h3>
+        <div class="table-wrap"><table><thead><tr><th>代码</th><th>名称</th>
+          <th class="num">摘选收盘</th><th class="num">次日开盘</th><th class="num">次日收盘</th>
+          <th class="num">开盘涨跌</th><th class="num">收盘涨跌</th></tr></thead>
+          <tbody>${rows || '<tr><td colspan="7" class="empty">当日无命中</td></tr>'}</tbody></table></div></div>`;
+  }
+
   async function loadScan() {
     await Promise.all([
-      loadLatest(), loadHistory(), restoreTask(), restoreConfig(),
+      loadLatest(), loadHistory(), restoreTask(), restoreConfig(), loadDailyPicks(),
     ]);
   }
 
@@ -265,6 +303,15 @@
       const d = await api('/api/scan/run/' + encodeURIComponent(btn.dataset.run));
       loadResult(d.run);
       toast('已加载该次扫描结果', 'ok', 1800);
+    } catch (err) {
+      showError(String(err.message || err));
+    }
+  });
+  $('#daily-pick-history').addEventListener('click', async e => {
+    const btn = e.target.closest && e.target.closest('button[data-pick]');
+    if (!btn) return;
+    try {
+      await showDailyPick(btn.dataset.pick);
     } catch (err) {
       showError(String(err.message || err));
     }

@@ -86,6 +86,51 @@ def register_market_scan_commands(app: typer.Typer):
 
         console.print("[dim]* 仅为技术面信号，不构成投资建议[/dim]")
 
+    @app.command("pick-history", help="查看每日 Top5 摘选与次日表现复盘")
+    def pick_history(
+        limit: int = typer.Option(20, "--limit", "-n", help="显示条数"),
+        record_id: int = typer.Option(0, "--id", help="显示某期明细（0=只看汇总）"),
+    ):
+        from app.db.database import init_db
+        from app.services.daily_pick_service import (
+            DailyPickService, build_review_report,
+        )
+
+        init_db()
+        svc = DailyPickService()
+        if record_id > 0:
+            row = svc.get_record(record_id)
+            if row is None:
+                console.print("[yellow]记录不存在[/yellow]")
+                return
+            console.print(build_review_report(row))
+            return
+
+        rows = svc.list_records(limit=limit)
+        if not rows:
+            console.print("[yellow]暂无每日摘选记录，先跑 scripts/scheduled_daily_pick.py[/yellow]")
+            return
+
+        table = Table(title="📈 每日 Top5 复盘", box=box.SIMPLE_HEAVY)
+        table.add_column("ID", justify="right")
+        table.add_column("摘选日")
+        table.add_column("复盘日")
+        table.add_column("Top", justify="right")
+        table.add_column("平均开盘", justify="right")
+        table.add_column("平均收盘", justify="right")
+        table.add_column("上涨", justify="right")
+        table.add_column("胜率", justify="right")
+        for r in rows:
+            table.add_row(
+                str(r["id"]), r["pick_date"], r["review_date"] or "待复盘",
+                str(len(r["picks"])),
+                f"{r['avg_open_pct']:+.2f}%" if r["avg_open_pct"] is not None else "-",
+                f"{r['avg_close_pct']:+.2f}%" if r["avg_close_pct"] is not None else "-",
+                str(r["up_count"]) if r["up_count"] is not None else "-",
+                f"{r['win_rate']:.1f}%" if r["win_rate"] is not None else "-",
+            )
+        console.print(table)
+
     @app.command("scan-history", help="查看历史全市场摘选记录")
     def scan_history(
         limit: int = typer.Option(10, "--limit", "-n", help="显示条数"),

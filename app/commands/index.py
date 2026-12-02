@@ -41,6 +41,7 @@ CATEGORIES = [
         ("bt-list", "策略列表"), ("sn", "选股扫描"), ("sn-pool-build", "构建全A代码池"),
         ("scan-market", "全市场摘选（预筛→条件→落库）"),
         ("scan-history", "全市场摘选历史记录"),
+        ("pick-history", "每日 Top5 摘选与次日表现复盘"),
     ]),
     ("预警与看盘", [
         ("al-a / al-l / al-d / al-t", "预警增删改查"),

@@ -223,6 +223,34 @@ if (editor.filename.value !== "demo.py" || editor.code.value !== "class Demo: pa
 globalThis.fetch = origFetchForEditor;
 console.log("  策略编辑器模板与文件载入断言 OK");
 
+/* 每日摘选复盘表：按钮绑定 + 点击回看明细 */
+const pickTable = document.getElementById("daily-pick-history");
+const pickDetail = document.getElementById("daily-pick-detail");
+if (!pickTable._handlers.click?.length) {
+  throw new Error("每日摘选复盘表未绑定查看按钮");
+}
+const pickFetchOrig = globalThis.fetch;
+globalThis.fetch = async (url) => {
+  const u = String(url);
+  if (u.startsWith("/api/daily-pick/")) {
+    return { ok: true, json: async () => ({ ok: true, data: { record: {
+      pick_date: "2026-12-01", review_date: "2026-12-02", picks: [],
+      review: { items: [{ code: "sh600001", name: "测试", base_price: 10,
+        next_open: 10.3, next_close: 10.5, open_pct: 3, close_pct: 5 }] },
+    } } }) };
+  }
+  return { ok: true, json: async () => ({ ok: true, data: { rows: [] } }) };
+};
+const pickCell = { closest: (sel) => sel === "button[data-pick]"
+  ? { dataset: { pick: "7" } } : null };
+pickTable.dispatchEvent({ type: "click", target: pickCell });
+await new Promise((r) => setTimeout(r, 30));
+if (!pickDetail.innerHTML.includes("sh600001")) {
+  throw new Error("每日摘选复盘明细未渲染");
+}
+globalThis.fetch = pickFetchOrig;
+console.log("  每日摘选复盘回看断言 OK");
+
 /* 确认门禁：未勾选时禁用提交，勾选后放行 */
 const gateBox = document.getElementById("w-confirm");
 const gateBtn = document.getElementById("w-submit");

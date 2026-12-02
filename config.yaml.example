@@ -246,6 +246,7 @@ market_scan:
   exclude_st: true
   exclude_delisted: true
   exclude_star: false        # 跳过科创板 688/689；Web 勾选框与 --exclude-star 可临时覆盖
+  exclude_gem: false         # 跳过创业板 300/301；每日摘选复盘固定为 true，不受这里影响
   top_n: 20                  # 报告/日报里展示的命中数
   side: "buy"                # buy / sell
   max_workers: 6             # 候选 K 线并发数
@@ -271,6 +272,16 @@ market_scan:
       params: { lookback: 3 }
     - name: volume_expand         # 量比放宽到 1.2（原 1.5）
       params: { ma_window: 5, ratio: 1.2 }
+
+# ── 每日全 A 摘选 Top5 + 次日复盘 ──
+# 定时任务 scripts/scheduled_daily_pick.py 专用，不影响上面的 market_scan / Web 手动扫描。
+# 科创板(688/689) 与创业板(300/301) 固定剔除；其它预筛参数继承 market_scan 段。
+daily_pick:
+  top_n: 5                   # 每日记录前 5 只
+  exclude_star: true         # 跳过科创板
+  exclude_gem: true          # 跳过创业板
+  pool: "all_a"
+  candidate_limit: 600       # 预筛后保留的候选数（按成交额降序）
 
 # ── 今日目标最高价（统计分位数口径，不训练模型） ──
 # 用法: stock-ai target-high sh600519 / Web「AI 预测」页自动展示
