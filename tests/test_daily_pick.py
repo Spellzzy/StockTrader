@@ -67,11 +67,23 @@ class FakeScanService:
         }
 
 
+class FrozenDatetime1130(FrozenDatetime):
+    """固定「今天」为 2026-12-02 11:30（午盘运行时段）"""
+
+    @classmethod
+    def now(cls, tz=None):
+        return cls(2026, 12, 2, 11, 30)
+
+
 class FakeMarket:
     """按日期给出次日 K 线；missing 里的代码返回不含次日的数据"""
 
     def __init__(self, missing=()):
         self.missing = set(missing)
+
+    def get_quote(self, *codes):
+        # 午盘实时快照价：与 scans 里的 K 线价 / qfq 收盘都不同，便于验证「锁定」
+        return {c: {"name": "测试", "price": 15.0 + int(c[-1])} for c in codes}
 
     def get_kline_df(self, code, period="day", count=15, adjust="qfq"):
         dates = ["2026-11-27", "2026-11-30", "2026-12-01"]
@@ -107,13 +119,19 @@ def svc(monkeypatch):
     )
 
 
-def _seed(svc, pick_date="2026-12-01", picks=None):
+def _am_picks(n=5):
+    """带锁定快照价的 am 期 picks（FakeMarket.get_quote 的口径）"""
+    return [{**h, "snapshot_price": 15.0 + int(h["code"][-1])} for h in _hits(n)]
+
+
+def _seed(svc, pick_date="2026-12-01", picks=None, slot="pm"):
     """直接写一条待复盘记录，绕过全市场扫描"""
     from app.models.daily_pick import DailyPick
 
     with _scope() as s:
         s.add(DailyPick(
             pick_date=pick_date,
+            slot=slot,
             status="pending",
             run_id=1, params_hash="abc123", pool="all_a",
             universe_count=5000, star_excluded=616, gem_excluded=1410,
@@ -275,7 +293,7 @@ def test_web_api_lists_and_details(web_client, monkeypatch, svc):
     rows = svc.list_records()
 
     monkeypatch.setattr("app.services.daily_pick_service.DailyPickService.list_records",
-                        lambda self, limit=20: rows)
+                        lambda self, limit=20, slot=None: rows)
     monkeypatch.setattr("app.services.daily_pick_service.DailyPickService.get_record",
                         lambda self, rid: rows[0] if rid == rows[0]["id"] else None)
 
@@ -289,3 +307,136 @@ def test_web_api_lists_and_details(web_client, monkeypatch, svc):
     assert r.status_code == 200
     assert len(r.json()["data"]["record"]["review"]["items"]) == 5
     assert web_client.get("/api/daily-pick/999999").status_code == 404
+
+
+# ==================== 11:30 午盘版（am） ====================
+
+def test_am_and_pm_records_coexist_for_same_day(svc):
+    am = svc.pick(slot="am")
+    pm = svc.pick(slot="pm")
+    assert am["slot"] == "am" and pm["slot"] == "pm"
+    assert len(svc.list_records()) == 2
+    assert svc.pick(slot="am")["cached"] is True
+    assert len(FakeScanService.received) == 2
+    # 两次扫描的时段要透传给 MarketScanService，避免同日共用一个 ScreenRun 缓存
+    assert [c["slot"] for c in FakeScanService.received] == ["am", "pm"]
+
+
+def test_list_records_filters_and_latest_respects_slot(svc):
+    svc.pick(slot="am")
+    svc.pick(slot="pm")
+    assert len(svc.list_records(slot="am")) == 1
+    assert svc.latest(slot="pm")["slot"] == "pm"
+    assert svc.get_record(svc.latest(slot="am")["id"])["slot"] == "am"
+
+
+def test_am_pick_locks_realtime_snapshot_price(svc):
+    result = svc.pick(slot="am")
+    first = result["picks"][0]
+    assert first["price"] == 11.0                # 扫描时 K 线价
+    assert first["snapshot_price"] == 16.0       # 实时行情覆盖，基准被锁住
+    assert svc.latest(slot="am")["picks"][0]["snapshot_price"] == 16.0
+
+
+def test_am_review_has_three_legs_and_never_overwrites_snapshot(svc):
+    _seed(svc, pick_date="2026-12-01", slot="am", picks=_am_picks(1))
+    done = svc.review_pending()
+    assert len(done) == 1
+    row = svc.list_records(slot="am")[0]
+    assert row["status"] == "reviewed" and row["review_date"] == "2026-12-02"
+    item = row["review"]["items"][0]
+    # 2026-12-01 的 qfq 收盘是 13.0，绝不能拿来当 am 的基准
+    assert item["base_price"] == 16.0
+    assert item["same_close"] == 13.0
+    assert item["next_open"] == 14.5
+    assert item["next_close"] == 14.0
+    assert item["same_close_pct"] == pytest.approx((13.0 / 16.0 - 1) * 100, abs=0.01)
+    assert item["open_pct"] == pytest.approx((14.5 / 16.0 - 1) * 100, abs=0.01)
+    assert item["close_pct"] == pytest.approx((14.0 / 16.0 - 1) * 100, abs=0.01)
+    assert row["avg_same_close_pct"] == item["same_close_pct"]
+
+
+def test_pm_review_keeps_original_close_base(svc):
+    _seed(svc, pick_date="2026-12-01", slot="pm")
+    svc.review_pending()
+    row = svc.list_records(slot="pm")[0]
+    item = row["review"]["items"][0]
+    assert item["base_price"] == 13.0
+    assert item["same_close"] is None and item["same_close_pct"] is None
+    assert row["avg_same_close_pct"] is None
+
+
+def test_am_review_waits_for_next_day_close(svc, monkeypatch):
+    monkeypatch.setattr(pick_mod, "datetime", FrozenDatetime1130)
+    _seed(svc, pick_date="2026-12-01", slot="am", picks=_am_picks())
+    # 11:30 时「次日收盘」还是盘中价，不能定稿
+    assert svc.review_pending() == []
+    assert svc.list_records()[0]["status"] == "pending"
+    monkeypatch.setattr(pick_mod, "datetime", FrozenDatetime)
+    assert len(svc.review_pending()) == 1
+
+
+def test_overdue_records_can_be_reviewed_at_noon(svc, monkeypatch):
+    monkeypatch.setattr(pick_mod, "datetime", FrozenDatetime1130)
+    # 复盘日 2026-12-01 已过去，行情早已定稿，午盘运行也应补完
+    _seed(svc, pick_date="2026-11-30", slot="am", picks=_am_picks())
+    assert len(svc.review_pending()) == 1
+    assert svc.list_records()[0]["review_date"] == "2026-12-01"
+
+
+def test_am_missing_next_day_keeps_pending(svc):
+    _seed(svc, pick_date="2026-12-01", slot="am", picks=_am_picks(2))
+    svc._market = FakeMarket(missing={"sh600001", "sh600002"})
+    assert svc.review_pending() == []
+    assert svc.list_records()[0]["status"] == "pending"
+
+
+def test_reports_and_messages_carry_slot(svc):
+    from app.services.daily_pick_service import build_pick_report, build_review_report
+    from scripts.scheduled_daily_pick import build_message
+
+    am = svc.pick(slot="am")
+    pm = svc.pick(slot="pm")
+    assert "午盘 11:30" in build_pick_report(am) and "快照" in build_pick_report(am)
+    assert "收盘 15:30" in build_pick_report(pm)
+
+    _seed(svc, pick_date="2026-12-01", slot="am", picks=_am_picks())
+    _seed(svc, pick_date="2026-12-01", slot="pm")
+    reviews = svc.review_pending()
+    assert len(reviews) == 2
+    am_review = next(r for r in reviews if r["slot"] == "am")
+    text = build_review_report(am_review)
+    assert "午盘 11:30" in text and "午盘快照价" in text
+    assert "当日收盘" in text and "平均当日收盘" in text
+    message = build_message(reviews, {})
+    assert "午盘 11:30" in message and "收盘 15:30" in message
+    assert message.count("上一期表现复盘") == 2
+
+
+def test_persist_separates_am_pm_and_review_only(svc, tmp_path):
+    from scripts.scheduled_daily_pick import persist
+
+    pick = svc.pick(slot="am")
+    am = persist([], pick, "正文", str(tmp_path), slot="am")
+    pm = persist([], pick, "正文", str(tmp_path), slot="pm")
+    review_only = persist([pick], {}, "正文", str(tmp_path), slot="am")
+    assert "_am.md" in am["markdown"] and "_pm.md" in pm["markdown"]
+    assert "_am_review.md" in review_only["markdown"]
+    assert len({am["markdown"], pm["markdown"], review_only["markdown"]}) == 3
+    snapshot = json.loads(open(am["json"], encoding="utf-8").read())
+    assert snapshot["slot"] == "am"
+
+
+def test_web_api_filters_by_slot(web_client, monkeypatch, svc):
+    svc.pick(slot="am")
+    svc.pick(slot="pm")
+    rows = svc.list_records()
+    monkeypatch.setattr(
+        "app.services.daily_pick_service.DailyPickService.list_records",
+        lambda self, limit=20, slot=None: [r for r in rows
+                                           if not slot or r["slot"] == slot][:limit],
+    )
+    r = web_client.get("/api/daily-picks?slot=am")
+    assert r.status_code == 200
+    assert all(x["slot"] == "am" for x in r.json()["data"]["rows"])
+    assert web_client.get("/api/daily-picks?slot=zz").status_code == 422

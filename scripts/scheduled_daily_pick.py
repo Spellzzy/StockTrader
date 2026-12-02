@@ -1,23 +1,30 @@
 #!/usr/bin/env python
-"""每日全 A 摘选 Top5 + 上一期次日表现复盘
+"""每日全 A 摘选 Top5 + 上一期次日表现复盘（11:30 午盘 / 15:30 收盘两个时段）
 
 一次运行做两件事（顺序固定）：
-    1. 复盘已到次日、仍未回填的历史摘选 → 汇总平均开盘/收盘涨跌与胜率
-    2. 跑今日全 A 摘选（剔除科创板/创业板）→ 记录 Top5
+    1. 复盘已到次日、仍未回填的历史摘选（不分时段）→ 汇总涨跌与胜率
+    2. 跑本次时段的全 A 摘选（剔除科创板/创业板）→ 记录 Top5
+
+    am（11:30）：基准锁定摘选时点的实时快照价，给「当日收盘 / 次日开盘 / 次日收盘」三段表现
+    pm（15:30）：基准取摘选日收盘价，给「次日开盘 / 次日收盘」表现
+    复盘要等次日收盘定稿，11:30 的运行不会把盘中价当成收盘价。
 
 使用方式:
-    python scripts/scheduled_daily_pick.py                  # 交易日才跑，生成 + 推送
+    python scripts/scheduled_daily_pick.py --slot am       # 午盘版
+    python scripts/scheduled_daily_pick.py --slot pm       # 收盘版（默认）
     python scripts/scheduled_daily_pick.py --no-push       # 仅生成并落盘
     python scripts/scheduled_daily_pick.py --dry-run       # 只打印正文，不落盘不推送不写业务记录
-    python scripts/scheduled_daily_pick.py --review-only   # 只复盘，不跑今日摘选
+    python scripts/scheduled_daily_pick.py --review-only   # 只复盘，不跑本次摘选
     python scripts/scheduled_daily_pick.py --history       # 查看历史记录与复盘
     python scripts/scheduled_daily_pick.py --force         # 非交易日也跑，并强制重算
 
-Windows 计划任务（收盘后跑一次，必须用绝对路径）:
-    schtasks /create /tn "StockAI_DailyPick" /tr "\"C:\\...\\python.exe\" \"C:\\...\\scripts\\scheduled_daily_pick.py\"" /sc daily /st 15:30 /f
+Windows 计划任务（每天两次，必须用绝对路径）:
+    schtasks /create /tn "StockAI_DailyPick_AM" /tr "\"C:\\...\\python.exe\" \"C:\\...\\scripts\\scheduled_daily_pick.py\" --slot am" /sc daily /st 11:30 /f
+    schtasks /create /tn "StockAI_DailyPick_PM" /tr "\"C:\\...\\python.exe\" \"C:\\...\\scripts\\scheduled_daily_pick.py\" --slot pm" /sc daily /st 15:30 /f
 
 Linux crontab:
-    30 15 * * 1-5 cd /path/to/stock-trader-ai && python scripts/scheduled_daily_pick.py >> logs/daily_pick.log 2>&1
+    30 11 * * 1-5 cd /path/to/stock-trader-ai && python scripts/scheduled_daily_pick.py --slot am >> logs/daily_pick.log 2>&1
+    30 15 * * 1-5 cd /path/to/stock-trader-ai && python scripts/scheduled_daily_pick.py --slot pm >> logs/daily_pick.log 2>&1
 """
 
 import argparse
@@ -41,6 +48,7 @@ if sys.platform == "win32":
         pass
 
 DEFAULT_REPORT_DIR = os.path.join(project_root, "data", "reports")
+MAX_REVIEW_SECTIONS = 4   # 一次推送最多铺开几张复盘表，其余引导到 Web 回看
 
 
 def setup_logging():
@@ -63,11 +71,11 @@ def is_trading_day() -> bool:
 def build_message(reviews: list[dict], pick: dict) -> str:
     from app.services.daily_pick_service import build_pick_report, build_review_report
 
-    parts = []
-    if reviews:
-        parts.append(build_review_report(reviews[0]))
-        if len(reviews) > 1:
-            parts.append(f"> 另补完 {len(reviews) - 1} 期历史复盘，详见 Web 回看。")
+    parts = [build_review_report(r) for r in reviews[:MAX_REVIEW_SECTIONS]]
+    if len(reviews) > MAX_REVIEW_SECTIONS:
+        parts.append(
+            f"> 另补完 {len(reviews) - MAX_REVIEW_SECTIONS} 期历史复盘，详见 Web 回看。"
+        )
     if pick:
         parts.append(build_pick_report(pick))
     if not parts:
@@ -76,24 +84,29 @@ def build_message(reviews: list[dict], pick: dict) -> str:
     return "\n\n".join(parts)
 
 
-def persist(reviews: list[dict], pick: dict, message: str, output_dir: str = "") -> dict:
+def persist(reviews: list[dict], pick: dict, message: str,
+            output_dir: str = "", slot: str = "pm") -> dict:
     """落盘 md 正文 + json 结构化快照（UTF-8 无 BOM）
 
-    「只复盘」与「含今日摘选」用不同文件名，避免补算复盘时覆盖当天的摘选报告。
+    「只复盘」与「含本次摘选」用不同文件名；am / pm 再加时段后缀，
+    避免 11:30 与 15:30 两次运行互相覆盖报告。
     """
     if not reviews and not pick:
         return {}
+    from app.services.daily_pick_service import normalize_slot
+
     out = Path(output_dir) if output_dir else Path(DEFAULT_REPORT_DIR)
     out.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d")
+    tag = f"_{normalize_slot(slot)}"
     suffix = "" if pick else "_review"
-    md_path = out / f"daily_pick_{stamp}{suffix}.md"
-    json_path = out / f"daily_pick_{stamp}{suffix}.json"
+    md_path = out / f"daily_pick_{stamp}{tag}{suffix}.md"
+    json_path = out / f"daily_pick_{stamp}{tag}{suffix}.json"
     md_path.write_text(message, encoding="utf-8")
     json_path.write_text(
         json.dumps(
             {"generated_at": datetime.now().isoformat(timespec="seconds"),
-             "reviews": reviews, "pick": pick},
+             "slot": normalize_slot(slot), "reviews": reviews, "pick": pick},
             ensure_ascii=False, indent=2, default=str,
         ),
         encoding="utf-8",
@@ -101,34 +114,38 @@ def persist(reviews: list[dict], pick: dict, message: str, output_dir: str = "")
     return {"markdown": str(md_path), "json": str(json_path)}
 
 
-def push(message: str) -> list:
+def push(message: str, slot: str = "pm") -> list:
     from app.services.notification import NotificationLevel, NotificationManager
+    from app.services.daily_pick_service import SLOT_SHORT, normalize_slot
 
+    label = SLOT_SHORT[normalize_slot(slot)]
     notifier = NotificationManager()
     if not notifier.is_enabled:
         return []
     return notifier.notify(
-        title=f"🔎 每日摘选 {datetime.now().strftime('%m-%d')} · Top5 + 昨日复盘",
+        title=f"🔎 每日摘选 {datetime.now().strftime('%m-%d')} · {label} Top5 + 昨日复盘",
         content=message,
         level=NotificationLevel.INFO,
         raw_content=True,
     )
 
 
-def print_history(limit: int) -> None:
-    from app.services.daily_pick_service import DailyPickService
+def print_history(limit: int, slot: str = "") -> None:
+    from app.services.daily_pick_service import SLOT_SHORT, DailyPickService
 
-    rows = DailyPickService().list_records(limit=limit)
+    rows = DailyPickService().list_records(limit=limit, slot=slot or None)
     if not rows:
         print("暂无每日摘选记录")
         return
-    print(f"{'ID':>4} {'摘选日':<12} {'状态':<10} {'Top':>4} "
-          f"{'平均开盘':>9} {'平均收盘':>9} {'上涨':>6} {'胜率':>7}")
+    print(f"{'ID':>4} {'摘选日':<12} {'时段':<6} {'状态':<10} {'Top':>4} "
+          f"{'当日收盘':>9} {'平均开盘':>9} {'平均收盘':>9} {'上涨':>6} {'胜率':>7}")
     for r in rows:
         def shown(value, pattern):
             return pattern % value if value is not None else "-"
-        print(f"{r['id']:>4} {r['pick_date']:<12} {r['status']:<10} "
+        print(f"{r['id']:>4} {r['pick_date']:<12} "
+              f"{SLOT_SHORT.get(r.get('slot'), '收盘'):<6} {r['status']:<10} "
               f"{len(r['picks']):>4} "
+              f"{shown(r['avg_same_close_pct'], '%+9.2f'):>9} "
               f"{shown(r['avg_open_pct'], '%+9.2f'):>9} "
               f"{shown(r['avg_close_pct'], '%+9.2f'):>9} "
               f"{r['up_count'] if r['up_count'] is not None else '-':>6} "
@@ -137,6 +154,8 @@ def print_history(limit: int) -> None:
 
 def main():
     parser = argparse.ArgumentParser(description="每日全 A 摘选 Top5 + 次日表现复盘")
+    parser.add_argument("--slot", choices=["am", "pm"], default="",
+                        help="本次时段：am=11:30 午盘版 / pm=15:30 收盘版（默认 pm）")
     parser.add_argument("--no-push", action="store_true", help="不推送（仅生成并落盘）")
     parser.add_argument("--dry-run", action="store_true", help="只打印正文，不落盘/推送/写业务记录")
     parser.add_argument("--force", action="store_true", help="非交易日也执行；并强制重算")
@@ -148,9 +167,12 @@ def main():
     args = parser.parse_args()
 
     logger = setup_logging()
+    slot = args.slot or "pm"
+    if slot == "am" and not args.force and not 9 <= datetime.now().hour < 13:
+        logger.warning("当前不在午盘时段，am 记录的快照价可能不是 11:30 的价格")
 
     if args.history:
-        print_history(args.history_limit)
+        print_history(args.history_limit, args.slot)
         return
 
     if not args.force and not is_trading_day():
@@ -163,14 +185,15 @@ def main():
     # dry-run 也需要表存在（只读预览），init_db 只是幂等建表，不写业务数据
     init_db()
 
-    svc = DailyPickService()
+    svc = DailyPickService(slot=slot)
+    # 复盘不分时段：15:30 这次会把昨天的 am/pm 两期一起补完
     reviews = [] if args.pick_only else svc.review_pending(
         force=args.force, dry_run=args.dry_run
     )
     for r in reviews:
         summary = (r.get("review") or {}).get("summary") or {}
         logger.info(
-            f"复盘 {r['pick_date']} → {r['review_date']}: "
+            f"复盘 {r['pick_date']} {r['slot']} → {r['review_date']}: "
             f"平均收盘 {summary.get('avg_close_pct', 0):+.2f}%，"
             f"上涨 {summary.get('up_count', 0)}/{summary.get('valid_count', 0)}"
         )
@@ -178,17 +201,17 @@ def main():
     pick = {}
     if not args.review_only:
         if args.dry_run:
-            # dry-run 不重跑几十分钟的全市场扫描，只读最近一次记录预览格式
-            pick = svc.latest() or {}
-            logger.info("dry-run：复用最近一次摘选记录预览正文，未重跑扫描")
+            # dry-run 不重跑几十分钟的全市场扫描，只读本时段最近一次记录预览格式
+            pick = svc.latest(slot=slot) or {}
+            logger.info("dry-run：复用本时段最近一次摘选记录预览正文，未重跑扫描")
         else:
-            result = svc.pick(force=args.force)
+            result = svc.pick(force=args.force, slot=slot)
             pick = result
             logger.info(
-                f"今日摘选 {result['pick_date']}: {result['universe_count']} → "
+                f"{slot} 摘选 {result['pick_date']}: {result['universe_count']} → "
                 f"{result['candidate_count']} 候选 → {result['hit_count']} 命中，"
                 f"记录 Top {len(result['picks'])}"
-                + ("（复用今日已有记录）" if result.get("cached") else "")
+                + ("（复用今日该时段已有记录）" if result.get("cached") else "")
             )
 
     if not reviews and not pick:
@@ -203,12 +226,12 @@ def main():
         logger.info("dry-run：未落盘、未推送、未写业务记录")
         return
 
-    paths = persist(reviews, pick, message, output_dir=args.report_dir)
+    paths = persist(reviews, pick, message, output_dir=args.report_dir, slot=slot)
     logger.info(f"报告已落盘: {paths['markdown']} / {paths['json']}")
 
     if not args.no_push:
         try:
-            for ch_name, success, err in push(message):
+            for ch_name, success, err in push(message, slot=slot):
                 logger.info(f"✅ {ch_name} 推送成功" if success else f"❌ {ch_name} 推送失败: {err}")
         except Exception as e:
             logger.warning(f"推送失败（不影响报告）: {e}")

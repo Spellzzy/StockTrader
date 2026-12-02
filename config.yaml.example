@@ -273,15 +273,18 @@ market_scan:
     - name: volume_expand         # 量比放宽到 1.2（原 1.5）
       params: { ma_window: 5, ratio: 1.2 }
 
-# ── 每日全 A 摘选 Top5 + 次日复盘 ──
+# ── 每日全 A 摘选 Top5 + 次日复盘（11:30 午盘 / 15:30 收盘两个时段）──
 # 定时任务 scripts/scheduled_daily_pick.py 专用，不影响上面的 market_scan / Web 手动扫描。
 # 科创板(688/689) 与创业板(300/301) 固定剔除；其它预筛参数继承 market_scan 段。
+# 计划任务分别用 --slot am / --slot pm 启动，同一天两期记录按 (日期, 时段) 并存。
 daily_pick:
-  top_n: 5                   # 每日记录前 5 只
+  top_n: 5                   # 每期记录前 5 只
   exclude_star: true         # 跳过科创板
   exclude_gem: true          # 跳过创业板
   pool: "all_a"
   candidate_limit: 600       # 预筛后保留的候选数（按成交额降序）
+  slot: "pm"                 # 默认时段；命令行 --slot am|pm 优先
+  review_after: "15:00"      # 复盘日收盘价定稿时刻；早于此刻不会用盘中价冒充次日收盘
 
 # ── 今日目标最高价（统计分位数口径，不训练模型） ──
 # 用法: stock-ai target-high sh600519 / Web「AI 预测」页自动展示

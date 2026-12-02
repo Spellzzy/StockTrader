@@ -76,6 +76,7 @@
 | 全市场摘选（P1） | ✅ | 批量 quote 预筛 + 复用 screener 条件 + `screen_runs` 落库去重 + 定时脚本 + 日报附加段；`stock-ai scan-market/scan-history` |
 | 全市场摘选（P2） | ✅ | Web「市场摘选」页 + 后台线程任务 + 两阶段进度/取消 + 历史回看；12 个 P2 单测 |
 | 每日 Top5 + 次日复盘 | ✅ | 剔除科创/创业板、按交易日历复盘次日开/收盘涨跌、md/json 报告 + 微信推送 + Web 回看；`scripts/scheduled_daily_pick.py`、`stock-ai pick-history`、`tests/test_daily_pick.py` |
+| 午盘 11:30 Top5（双时段） | ✅ | `--slot am/pm` 并存（唯一键 `(pick_date, slot)`、`ScreenRun` 哈希隔离）；`am` 锁定快照价并给「当日收盘 / 次日开盘 / 次日收盘」三段表现，`pm` 保持收盘基准；报告/推送/Web/CLI 均带时段 |
 | 自定义策略自动发现 | ✅ | `strategies/` 放 `.py` 自动注册；Web「策略实验室」内可视化编辑/保存/删除，即时热重载；`tests/test_strategies.py`、`tests/test_web_api.py` |
 | 策略信号可视化 | ✅ | `stock-ai chart-strategy <code> -s <策略> --param k=v`；Web「策略实验室」内嵌同一张图（`/api/lab/chart`） |
 | 执行层 / 订单编排（阶段 0+1） | ⏸ **已实现，冻结不开放** | 代码与测试保留，CLI 入口由 `features.order_enabled=false` 关闭 |

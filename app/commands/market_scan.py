@@ -90,14 +90,18 @@ def register_market_scan_commands(app: typer.Typer):
     def pick_history(
         limit: int = typer.Option(20, "--limit", "-n", help="显示条数"),
         record_id: int = typer.Option(0, "--id", help="显示某期明细（0=只看汇总）"),
+        slot: str = typer.Option("", "--slot", help="只看某时段：am / pm（留空=全部）"),
     ):
         from app.db.database import init_db
         from app.services.daily_pick_service import (
-            DailyPickService, build_review_report,
+            SLOT_SHORT, DailyPickService, build_review_report,
         )
 
         init_db()
-        svc = DailyPickService()
+        if slot and slot not in ("am", "pm"):
+            console.print("[red]--slot 只能是 am 或 pm[/red]")
+            return
+        svc = DailyPickService(slot=slot or None)
         if record_id > 0:
             row = svc.get_record(record_id)
             if row is None:
@@ -106,7 +110,7 @@ def register_market_scan_commands(app: typer.Typer):
             console.print(build_review_report(row))
             return
 
-        rows = svc.list_records(limit=limit)
+        rows = svc.list_records(limit=limit, slot=slot or None)
         if not rows:
             console.print("[yellow]暂无每日摘选记录，先跑 scripts/scheduled_daily_pick.py[/yellow]")
             return
@@ -114,16 +118,20 @@ def register_market_scan_commands(app: typer.Typer):
         table = Table(title="📈 每日 Top5 复盘", box=box.SIMPLE_HEAVY)
         table.add_column("ID", justify="right")
         table.add_column("摘选日")
+        table.add_column("时段")
         table.add_column("复盘日")
         table.add_column("Top", justify="right")
+        table.add_column("当日收盘", justify="right")
         table.add_column("平均开盘", justify="right")
         table.add_column("平均收盘", justify="right")
         table.add_column("上涨", justify="right")
         table.add_column("胜率", justify="right")
         for r in rows:
             table.add_row(
-                str(r["id"]), r["pick_date"], r["review_date"] or "待复盘",
+                str(r["id"]), r["pick_date"], SLOT_SHORT.get(r["slot"], "收盘"),
+                r["review_date"] or "待复盘",
                 str(len(r["picks"])),
+                f"{r['avg_same_close_pct']:+.2f}%" if r["avg_same_close_pct"] is not None else "-",
                 f"{r['avg_open_pct']:+.2f}%" if r["avg_open_pct"] is not None else "-",
                 f"{r['avg_close_pct']:+.2f}%" if r["avg_close_pct"] is not None else "-",
                 str(r["up_count"]) if r["up_count"] is not None else "-",

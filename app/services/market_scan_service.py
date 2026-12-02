@@ -57,6 +57,8 @@ _HASH_KEYS = (
     "min_price", "max_price", "max_change_pct", "exclude_st",
     "exclude_delisted", "top_n", "side", "max_workers", "kline_count",
     "mode", "rules", "inherit_screener", "exclude_star", "exclude_gem",
+    # 同一天 11:30 / 15:30 两次全 A 摘选必须落在不同的 ScreenRun，不能互相当缓存
+    "slot",
 )
 
 # 全市场摘选的默认规则：与「自选股选股」场景不同，大池需要宽进严出。
@@ -142,6 +144,9 @@ class MarketScanService:
 
     def params_hash(self, pool: Optional[str] = None, side: Optional[str] = None) -> str:
         scan_params = {k: self.cfg.get(k) for k in _HASH_KEYS}
+        # 未指定时段的手动扫描不往哈希里塞空值，保持既有缓存键不变
+        if not scan_params.get("slot"):
+            scan_params.pop("slot", None)
         # 命令行覆盖的池/方向必须参与哈希，否则先跑 watchlist 再跑 all_a 会误复用
         scan_params["pool"] = pool or self.cfg.get("pool", "all_a")
         scan_params["side"] = side or self.cfg.get("side", "buy")

@@ -1481,11 +1481,18 @@ async def scan_latest() -> dict:
 
 
 @app.get("/api/daily-picks")
-async def daily_picks(limit: int = Query(20, ge=1, le=100)) -> dict:
-    """每日 Top5 摘选与次日表现复盘历史"""
+async def daily_picks(
+    limit: int = Query(20, ge=1, le=100),
+    slot: str = Query("", description="am / pm，留空=全部时段"),
+) -> dict:
+    """每日 Top5 摘选与次日表现复盘历史（可按 am / pm 时段过滤）"""
     from app.services.daily_pick_service import DailyPickService
 
-    rows = await run_in_threadpool(lambda: DailyPickService().list_records(limit))
+    if slot and slot not in ("am", "pm"):
+        raise HTTPException(status_code=422, detail="slot 只能是 am 或 pm")
+    rows = await run_in_threadpool(
+        lambda: DailyPickService().list_records(limit, slot=slot or None)
+    )
     return ok({"rows": rows})
 
 

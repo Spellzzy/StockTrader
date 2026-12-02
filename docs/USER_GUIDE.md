@@ -1403,42 +1403,55 @@ python scripts/scheduled_screen.py --history
 
 ## 每日 Top5 摘选与次日复盘（Daily Pick）
 
-每个交易日收盘后跑一次，做两件事：**今天记下剔除科创板/创业板后的全 A Top5**，
-**顺带把上一期 Top5 的次日表现回填并汇总**，一次推送同时给「昨日复盘 + 今日摘选」。
+每个交易日跑**两次**：11:30 午盘版（`am`）与 15:30 收盘版（`pm`），两期记录用 `slot` 区分、互不覆盖。
+每次运行做两件事：**记下剔除科创板/创业板后的本时段全 A Top5**，
+**顺带把上一期（不分时段）的次日表现回填并汇总**，一次推送同时给「昨日复盘 + 本次摘选」。
 
 ```bash
 # 常规运行（交易日判断 + 落库 + md/json 报告 + 微信推送）
-python scripts/scheduled_daily_pick.py
+python scripts/scheduled_daily_pick.py --slot am     # 11:30
+python scripts/scheduled_daily_pick.py --slot pm     # 15:30（默认，可省略 --slot）
 
 # 调试：不推送 / 只预览格式（不落盘、不落库、不重跑扫描）
-python scripts/scheduled_daily_pick.py --no-push
+python scripts/scheduled_daily_pick.py --slot am --no-push
 python scripts/scheduled_daily_pick.py --dry-run
 
-# 单独补算复盘、单独跑今日摘选
+# 单独补算复盘、单独跑本次摘选
 python scripts/scheduled_daily_pick.py --review-only
-python scripts/scheduled_daily_pick.py --pick-only --no-push
+python scripts/scheduled_daily_pick.py --slot am --pick-only --no-push
 python scripts/scheduled_daily_pick.py --history
 
-# 命令行查看历史与某期明细
+# 命令行查看历史与某期明细（--slot 可只看一个时段）
 stock-ai pick-history --limit 20
+stock-ai pick-history --slot am
 stock-ai pick-history --id 3
 ```
 
-- **板块口径**：688/689（科创板）、300/301（创业板）在预筛前就剔除；全 A 代码池本身不含北交所。
-- **价格口径**：以摘选日收盘价为基准，给出次日开盘价、次日收盘价及各自涨跌幅；
-  基准与次日价格取自**同一条 qfq K 线序列**，避免复权基准漂移。汇总含平均开盘/收盘涨跌、上涨家数、胜率。
-- **交易日历**：复盘日取摘选日的**下一个交易日**（周五 → 周一，节假日按 `market.holidays` 跳过）；
+- **时段与价格口径**：
+  - `am`（11:30）：摘选时另取一次实时行情，把**午盘快照价锁进记录**作为唯一基准，
+    复盘给「快照价 → 当日收盘 / 次日开盘 / 次日收盘」三段涨跌。快照价**不会**被后续 K 线收盘价覆盖。
+    三段价格取自同一条 qfq 日线；快照价来自实时行情，除权除息日附近可能有复权基准差异。
+  - `pm`（15:30）：以摘选日收盘价（qfq K 线）为基准，给次日开盘 / 次日收盘涨跌；
+    基准与次日价格取自**同一条 qfq K 线序列**，避免复权基准漂移。
+  - 汇总含平均当日收盘（仅 `am`）、平均开盘/收盘涨跌、上涨家数、胜率；`pm` 的「当日收盘」列显示 `-`。
+- **复盘定稿**：复盘日取摘选日的**下一个交易日**（周五 → 周一，节假日按 `market.holidays` 跳过）；
+  「次日收盘」要等复盘日 `daily_pick.review_after`（默认 `15:00`）之后才算定稿，
+  所以 11:30 的运行不会把盘中价误当成收盘价；通常由当天 15:30 那次把昨天 `am`/`pm` 两期一起补完。
   次日行情尚未生成时保持 `pending`，下次运行自动重试，不会误记成 0%。
-- **幂等**：同一天重复跑复用已有 Top5 记录、不重复复盘；`--force` 才强制重算。
-- **产物**：`data/reports/daily_pick_YYYYMMDD.md`（推送正文）与 `.json`（结构化快照），
-  数据库表 `daily_picks`；Web「市场摘选」页底部「每日摘选 Top5 复盘」可按日期回看明细。
+- **板块口径**：688/689（科创板）、300/301（创业板）在预筛前就剔除；全 A 代码池本身不含北交所。
+- **缓存隔离**：`slot` 参与 `MarketScanService` 的参数哈希，同一天两次摘选各自落一条 `screen_runs`，不会互相当缓存。
+- **幂等**：同一天同一时段重复跑复用已有 Top5 记录、不重复复盘；`--force` 才强制重算。
+- **产物**：`data/reports/daily_pick_YYYYMMDD_{am|pm}.md`（推送正文）与 `.json`（结构化快照）；
+  只补算复盘时文件名加 `_review` 后缀，不会覆盖摘选报告。数据库表 `daily_picks` 的唯一键是 `(pick_date, slot)`；
+  Web「市场摘选」页底部「每日摘选 Top5 复盘」显示时段与三段表现，可按时段回看明细。
 - **配置**：`config.yaml` 的 `daily_pick` 段（`top_n` / `exclude_star` / `exclude_gem` /
-  `pool` / `candidate_limit`），独立于此处的 `market_scan`，不影响 Web 手动扫描。
+  `pool` / `candidate_limit` / `slot` / `review_after`），独立于此处的 `market_scan`，不影响 Web 手动扫描。
 
-Windows 计划任务（与 `StockAI_Screen` 二选一，避免同日重扫）：
+Windows 计划任务（每天两条，与 `StockAI_Screen` 二选一，避免同日重扫）：
 
 ```bat
-schtasks /create /tn "StockAI_DailyPick" /tr "\"C:\...\python.exe\" \"C:\...\scripts\scheduled_daily_pick.py\"" /sc daily /st 15:30 /f
+schtasks /create /tn "StockAI_DailyPick_AM" /tr "\"C:\...\python.exe\" \"C:\...\scripts\scheduled_daily_pick.py\" --slot am" /sc daily /st 11:30 /f
+schtasks /create /tn "StockAI_DailyPick_PM" /tr "\"C:\...\python.exe\" \"C:\...\scripts\scheduled_daily_pick.py\" --slot pm" /sc daily /st 15:30 /f
 ```
 
 ### 配置（`config.yaml` 的 `market_scan` 段）

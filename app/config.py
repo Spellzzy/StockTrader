@@ -74,6 +74,10 @@ DEFAULT_CONFIG = {
         "exclude_gem": True,
         "pool": "all_a",
         "candidate_limit": 600,
+        # am=11:30 午盘版（锁定快照价）/ pm=15:30 收盘版；命令行 --slot 可覆盖
+        "slot": "pm",
+        # 复盘日的收盘价要等这个时刻之后才算定稿，11:30 的运行不会用盘中价冒充收盘价
+        "review_after": "15:00",
     },
     "web": {
         "host": "127.0.0.1",   # 只绑本机，不暴露局域网

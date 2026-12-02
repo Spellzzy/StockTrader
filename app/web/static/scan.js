@@ -233,17 +233,27 @@
     }
   }
 
+  function slotText(slot) {
+    return slot === 'am' ? '午盘' : '收盘';
+  }
+
+  function signedOrDash(v) {
+    return v == null ? '-' : signed(v) + '%';
+  }
+
   async function loadDailyPicks() {
     const d = await api('/api/daily-picks?limit=20').catch(() => ({ rows: [] }));
     tableRows($('#daily-pick-history'), (d.rows || []).map(r => `<tr>
-      <td>${esc(r.pick_date)}</td><td>${esc(r.review_date || '待复盘')}</td>
+      <td>${esc(r.pick_date)}</td><td>${esc(slotText(r.slot))}</td>
+      <td>${esc(r.review_date || '待复盘')}</td>
       <td class="num">${(r.picks || []).length}</td>
-      <td class="num ${cls(r.avg_open_pct)}">${r.avg_open_pct == null ? '-' : signed(r.avg_open_pct) + '%'}</td>
-      <td class="num ${cls(r.avg_close_pct)}">${r.avg_close_pct == null ? '-' : signed(r.avg_close_pct) + '%'}</td>
+      <td class="num ${cls(r.avg_same_close_pct)}">${signedOrDash(r.avg_same_close_pct)}</td>
+      <td class="num ${cls(r.avg_open_pct)}">${signedOrDash(r.avg_open_pct)}</td>
+      <td class="num ${cls(r.avg_close_pct)}">${signedOrDash(r.avg_close_pct)}</td>
       <td class="num">${r.up_count == null ? '-' : r.up_count}</td>
       <td class="num">${r.win_rate == null ? '-' : fmt(r.win_rate, 0) + '%'}</td>
       <td><button class="btn ghost" data-pick="${r.id}">查看</button></td>
-    </tr>`).join(''), 8, '暂无每日摘选记录，先跑一次定时脚本');
+    </tr>`).join(''), 10, '暂无每日摘选记录，先跑一次定时脚本');
   }
 
   async function showDailyPick(id) {
@@ -251,24 +261,40 @@
     const r = d.record || {};
     const items = (r.review || {}).items || [];
     const picks = r.picks || [];
-    const rows = items.length ? items.map(it => `<tr>
-      <td>${esc(it.code)}</td><td>${esc(it.name)}</td>
-      <td class="num">${fmt(it.base_price)}</td>
-      <td class="num">${it.next_open == null ? '-' : fmt(it.next_open)}</td>
-      <td class="num">${it.next_close == null ? '-' : fmt(it.next_close)}</td>
-      <td class="num ${cls(it.open_pct)}">${it.open_pct == null ? '行情缺失' : signed(it.open_pct) + '%'}</td>
-      <td class="num ${cls(it.close_pct)}">${it.close_pct == null ? '-' : signed(it.close_pct) + '%'}</td>
-    </tr>`).join('') : picks.map(p => `<tr>
-      <td>${esc(p.code)}</td><td>${esc(p.name)}</td>
-      <td class="num">${fmt(p.price)}</td><td class="num">待复盘</td>
-      <td class="num">待复盘</td><td class="num">待复盘</td><td class="num">待复盘</td>
-    </tr>`).join('');
+    const isAm = r.slot === 'am';
+    const slotFull = isAm ? '午盘 11:30' : '收盘 15:30';
+    const cols = ['代码', '名称', isAm ? '午盘快照价' : '摘选收盘'];
+    if (isAm) {
+      cols.push('当日收盘', '次日开盘', '次日收盘', '当日收盘涨跌', '开盘涨跌', '收盘涨跌');
+    } else {
+      cols.push('次日开盘', '次日收盘', '开盘涨跌', '收盘涨跌');
+    }
+    const cell = (value, klass) => '<td' + (klass ? ' class="' + klass + '"' : '') + '>' + value + '</td>';
+    const priceCell = v => cell(v == null ? '-' : fmt(v), 'num');
+    const pctCell = (v, missing) => cell(v == null ? (missing || '-') : signed(v) + '%', 'num ' + cls(v));
+    const rows = items.length ? items.map(it => {
+      const cells = [cell(esc(it.code)), cell(esc(it.name)), priceCell(it.base_price)];
+      if (isAm) {
+        cells.push(priceCell(it.same_close), priceCell(it.next_open), priceCell(it.next_close),
+                   pctCell(it.same_close_pct), pctCell(it.open_pct, '行情缺失'), pctCell(it.close_pct));
+      } else {
+        cells.push(priceCell(it.next_open), priceCell(it.next_close),
+                   pctCell(it.open_pct, '行情缺失'), pctCell(it.close_pct));
+      }
+      return '<tr>' + cells.join('') + '</tr>';
+    }).join('') : picks.map(p => {
+      const base = p.snapshot_price == null ? p.price : p.snapshot_price;
+      const cells = [cell(esc(p.code)), cell(esc(p.name)), priceCell(base)];
+      for (let i = 3; i < cols.length; i++) cells.push(cell('待复盘', 'num'));
+      return '<tr>' + cells.join('') + '</tr>';
+    }).join('');
+    const head = cols.map((c, i) =>
+      '<th' + (i >= 2 ? ' class="num"' : '') + '>' + esc(c) + '</th>').join('');
+    const empty = '<tr><td colspan="' + cols.length + '" class="empty">当日无命中</td></tr>';
     $('#daily-pick-detail').innerHTML = `
-      <div class="result-box"><h3>${esc(r.pick_date)} · 复盘 ${esc(r.review_date || '待复盘')}</h3>
-        <div class="table-wrap"><table><thead><tr><th>代码</th><th>名称</th>
-          <th class="num">摘选收盘</th><th class="num">次日开盘</th><th class="num">次日收盘</th>
-          <th class="num">开盘涨跌</th><th class="num">收盘涨跌</th></tr></thead>
-          <tbody>${rows || '<tr><td colspan="7" class="empty">当日无命中</td></tr>'}</tbody></table></div></div>`;
+      <div class="result-box"><h3>${esc(r.pick_date)} · ${esc(slotFull)} · 复盘 ${esc(r.review_date || '待复盘')}</h3>
+        <div class="table-wrap"><table><thead><tr>${head}</tr></thead>
+          <tbody>${rows || empty}</tbody></table></div></div>`;
   }
 
   async function loadScan() {

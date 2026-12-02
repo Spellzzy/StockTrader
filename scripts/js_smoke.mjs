@@ -251,6 +251,37 @@ if (!pickDetail.innerHTML.includes("sh600001")) {
 globalThis.fetch = pickFetchOrig;
 console.log("  每日摘选复盘回看断言 OK");
 
+/* 午盘版：时段标题 + 午盘快照价 → 当日收盘 / 次日开盘 / 次日收盘 三段表现 */
+const amFetchOrig = globalThis.fetch;
+globalThis.fetch = async (url) => {
+  const u = String(url);
+  if (u.startsWith("/api/daily-pick/")) {
+    return { ok: true, json: async () => ({ ok: true, data: { record: {
+      slot: "am", pick_date: "2026-12-01", review_date: "2026-12-02",
+      picks: [],
+      review: { items: [{ code: "sh600002", name: "午盘股", base_price: 16,
+        same_close: 13, next_open: 14.5, next_close: 14,
+        same_close_pct: -18.75, open_pct: -9.38, close_pct: -12.5 }] },
+    } } }) };
+  }
+  return { ok: true, json: async () => ({ ok: true, data: { rows: [] } }) };
+};
+const amCell = { closest: (sel) => sel === "button[data-pick]"
+  ? { dataset: { pick: "8" } } : null };
+pickTable.dispatchEvent({ type: "click", target: amCell });
+await new Promise((r) => setTimeout(r, 30));
+for (const piece of ["午盘 11:30", "午盘快照价", "当日收盘", "次日开盘",
+                     "次日收盘", "sh600002", "-18.75%", "-12.50%"]) {
+  if (!pickDetail.innerHTML.includes(piece)) {
+    throw new Error("午盘三段表现明细缺少: " + piece);
+  }
+}
+if (pickDetail.innerHTML.includes("摘选收盘")) {
+  throw new Error("am 明细不应沿用收盘版表头");
+}
+globalThis.fetch = amFetchOrig;
+console.log("  午盘版时段与三段表现明细断言 OK");
+
 /* 确认门禁：未勾选时禁用提交，勾选后放行 */
 const gateBox = document.getElementById("w-confirm");
 const gateBtn = document.getElementById("w-submit");

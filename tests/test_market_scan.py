@@ -313,6 +313,19 @@ def test_params_hash_includes_exclude_gem(svc):
     assert svc.params_hash() != a
 
 
+def test_params_hash_isolates_am_and_pm_slots(svc):
+    # 手动扫描不带时段，哈希保持原样
+    plain = svc.params_hash()
+    svc.cfg["slot"] = "am"
+    am = svc.params_hash()
+    svc.cfg["slot"] = "pm"
+    pm = svc.params_hash()
+    assert am != plain and pm != plain and am != pm
+    # 空时段不应产生第三种缓存键
+    svc.cfg["slot"] = ""
+    assert svc.params_hash() == plain
+
+
 def test_report_shows_gem_excluded():
     from scripts.scheduled_screen import build_report
 
