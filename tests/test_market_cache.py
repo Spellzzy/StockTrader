@@ -117,3 +117,60 @@ def test_from_config_reads_cache_section():
     )
     assert cache.enabled is False
     assert cache.expire_minutes == 5
+
+
+def test_trading_day_cache_without_today_bar_uses_short_ttl(tmp_path, monkeypatch):
+    """交易日 15:30，缓存只到上一交易日：缺当日 K 线，不能按 24h 放行"""
+    from app.domain import calendar as calendar_module
+
+    friday = datetime(2026, 12, 4, 15, 30)
+    monkeypatch.setattr(
+        calendar_module.TradingCalendar, "is_trading_day",
+        lambda self, day=None: True,
+    )
+    monkeypatch.setattr(
+        calendar_module.TradingCalendar, "previous_trading_day",
+        lambda self, day=None: date(2026, 12, 4)
+        if day is None or calendar_module._to_date(day) >= date(2026, 12, 4)
+        else date(2026, 12, 3),
+    )
+    cache = KlineCache(enabled=True, cache_dir=str(tmp_path), expire_minutes=30)
+    df = pd.DataFrame({"date": [date(2026, 12, 3)], "close": [10.0]})
+    assert cache._expire_limit(df, friday) == 30.0
+
+
+def test_min_date_forces_kline_refresh(tmp_path):
+    """复盘指定 min_date 时，缓存未覆盖该日必须重新拉取"""
+    from app.services.market_service import MarketService
+
+    class FakeClient:
+        def __init__(self):
+            self.calls = 0
+
+        def kline(self, code, period, count, adjust):
+            self.calls += 1
+            nodes = [{
+                "date": d.strftime("%Y-%m-%d"), "open": 10 + i * 0.1,
+                "last": 10.5 + i * 0.1, "high": 11 + i * 0.1,
+                "low": 9 + i * 0.1, "volume": 1000,
+            } for i, d in enumerate(pd.bdate_range(end="2026-12-04", periods=15))]
+            return {"data": {"nodes": nodes}}
+
+    cache = KlineCache(enabled=True, cache_dir=str(tmp_path), expire_minutes=30)
+    old = pd.DataFrame({
+        "date": pd.bdate_range(end="2026-12-03", periods=15),
+        "close": range(15),
+    })
+    cache.put(old, "sh600410")
+    svc = MarketService(cache=cache)
+    client = FakeClient()
+    svc.client = client
+
+    cached = svc.get_kline_df("sh600410", count=15)
+    assert client.calls == 0 and str(cached["date"].max())[:10] == "2026-12-03"
+
+    fresh = svc.get_kline_df("sh600410", count=15, min_date="2026-12-04")
+    assert client.calls == 1 and str(fresh["date"].max())[:10] == "2026-12-04"
+
+    again = svc.get_kline_df("sh600410", count=15, min_date="2026-12-04")
+    assert client.calls == 1 and len(again) == 15

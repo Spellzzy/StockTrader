@@ -80,12 +80,14 @@ class FakeMarket:
 
     def __init__(self, missing=()):
         self.missing = set(missing)
+        self.min_dates = []
 
     def get_quote(self, *codes):
         # 午盘实时快照价：与 scans 里的 K 线价 / qfq 收盘都不同，便于验证「锁定」
         return {c: {"name": "测试", "price": 15.0 + int(c[-1])} for c in codes}
 
-    def get_kline_df(self, code, period="day", count=15, adjust="qfq"):
+    def get_kline_df(self, code, period="day", count=15, adjust="qfq", min_date=None):
+        self.min_dates.append(min_date)
         dates = ["2026-11-27", "2026-11-30", "2026-12-01"]
         rows = []
         for i, d in enumerate(dates):
@@ -197,15 +199,38 @@ def test_missing_next_day_data_keeps_pending(svc):
     assert len(svc.review_pending()) == 1
 
 
-def test_partial_missing_data_only_counts_valid(svc):
+def test_partial_missing_data_keeps_pending_until_complete(svc):
     picks = [{"code": "sh600001", "name": "甲", "price": 11.0},
              {"code": "sh600002", "name": "乙", "price": 12.0}]
     _seed(svc, picks=picks)
     svc._market = FakeMarket(missing={"sh600001"})
+    assert svc.review_pending() == []
+    row = svc.list_records()[0]
+    assert row["status"] == "pending" and row["review_json"] is None
+    svc._market = FakeMarket()
     done = svc.review_pending()
+    assert len(done) == 1
     summary = done[0]["review"]["summary"]
+    assert summary["valid_count"] == 2 and summary["total_count"] == 2
+
+
+def test_partial_review_summary_only_counts_valid(svc):
+    picks = [{"code": "sh600001", "name": "甲", "price": 11.0},
+             {"code": "sh600002", "name": "乙", "price": 12.0}]
+    _seed(svc, picks=picks)
+    svc._market = FakeMarket(missing={"sh600001"})
+    outcome = svc._review_one(svc.list_records()[0], force=True)
+    assert outcome["status"] == "pending" and outcome["reason"] == "partial"
+    summary = outcome["review"]["summary"]
     assert summary["valid_count"] == 1 and summary["total_count"] == 2
-    assert done[0]["review"]["items"][0]["close_pct"] is None
+    assert outcome["review"]["items"][0]["close_pct"] is None
+
+
+def test_review_forces_kline_refresh_for_review_date(svc):
+    _seed(svc)
+    svc.review_pending()
+    assert svc._market.min_dates
+    assert set(svc._market.min_dates) == {"2026-12-02"}
 
 
 def test_next_trading_day_skips_weekend():

@@ -3,12 +3,14 @@
 每次拉 K 线都要新起一个 stock-data 子进程，全 A 扫描时调用量是 O(股票数 × 命令数)。
 这里把 K 线按 (code, period, adjust) 缓存到本地，命中就直接用：
 
-- 最后一根 K 线是今天 → 数据还会变，按 cache.expire_minutes 过期（盘中建议设短）
-- 最后一根 K 线是历史日期 → 历史日线不会再变，按 24 小时过期
+- 最后一根 K 线是最近交易日（含当天）→ 数据还会变，按 cache.expire_minutes 过期
+- 交易日当天缓存仍停在上一交易日 → 缺当日 K 线，同样按短 TTL 过期，
+  否则 15:30 复盘会读到「没有今天」的旧序列
+- 其它真正的历史日线 → 不会再变，按 24 小时过期
 """
 
 import logging
-from datetime import date, datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional
 
@@ -72,8 +74,14 @@ class KlineCache:
 
         from app.domain.calendar import get_calendar
 
-        latest_trading_day = get_calendar().previous_trading_day(now)
+        cal = get_calendar()
+        latest_trading_day = cal.previous_trading_day(now)  # 含当天
         if last_date >= latest_trading_day:
+            return float(self.expire_minutes)
+        # 交易日当天，缓存还停在上一交易日：说明当日 K 线没进缓存。
+        # 此时若按 24 小时历史 TTL 放行，15:30 复盘会读到「没有今天」的旧序列。
+        previous_session = cal.previous_trading_day(now - timedelta(days=1))
+        if cal.is_trading_day(now) and last_date >= previous_session:
             return float(self.expire_minutes)
         return STALE_HISTORICAL_MINUTES
 

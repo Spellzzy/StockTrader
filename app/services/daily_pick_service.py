@@ -421,7 +421,9 @@ class DailyPickService:
                 "open_pct": None, "close_pct": None,
             }
             try:
-                df = self.market.get_kline_df(code, period="day", count=15, adjust="qfq")
+                df = self.market.get_kline_df(
+                    code, period="day", count=15, adjust="qfq", min_date=review_date
+                )
             except Exception as e:
                 logger.warning(f"复盘行情获取失败 {code}: {e}")
                 df = None
@@ -473,8 +475,14 @@ class DailyPickService:
             summary["worst"] = {"code": worst["code"], "close_pct": worst["close_pct"]}
 
         review = {"review_date": review_date, "items": items, "summary": summary}
-        status = "reviewed" if valid else "pending"
-        return {"status": status, "review_date": review_date if valid else None, "review": review}
+        # 部分缺失不能定稿：只统计 2/5 会把残缺汇总永久写死，缓存刷新后也不再重试
+        complete = len(valid) == len(items)
+        return {
+            "status": "reviewed" if complete else "pending",
+            "review_date": review_date if complete else None,
+            "review": review,
+            "reason": "" if complete else ("partial" if valid else "missing"),
+        }
 
     def review_pending(
         self, limit: int = 10, force: bool = False, dry_run: bool = False,
@@ -499,9 +507,17 @@ class DailyPickService:
         for record in pending:
             outcome = self._review_one(record, force=force)
             if outcome["status"] != "reviewed":
-                logger.info(
-                    f"{record['pick_date']} {record['slot']} 次日行情未就绪，保持待复盘"
-                )
+                if outcome.get("reason") == "partial":
+                    summary = outcome["review"]["summary"]
+                    logger.info(
+                        f"{record['pick_date']} {record['slot']} 仅 "
+                        f"{summary['valid_count']}/{summary['total_count']} 只取到次日行情，"
+                        "保持待复盘待补齐"
+                    )
+                else:
+                    logger.info(
+                        f"{record['pick_date']} {record['slot']} 次日行情未就绪，保持待复盘"
+                    )
                 continue
             review = outcome["review"]
             summary = review["summary"]

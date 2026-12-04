@@ -24,12 +24,25 @@ class MarketService:
         codes = tuple(normalize_stock_code(c) for c in codes)
         return self.client.quote(*codes)
 
+    @staticmethod
+    def _covers(df: pd.DataFrame, min_date: str | None) -> bool:
+        """缓存是否覆盖 min_date（含）；未指定时只要求缓存本身可读"""
+        if not min_date:
+            return True
+        if "date" not in df.columns or df.empty:
+            return False
+        try:
+            return pd.to_datetime(df["date"].max()).strftime("%Y-%m-%d") >= min_date
+        except (TypeError, ValueError):
+            return False
+
     def get_kline_df(
         self,
         code: str,
         period: str = "day",
         count: int = 60,
         adjust: str = "qfq",
+        min_date: str | None = None,
     ) -> pd.DataFrame:
         """获取K线数据并转为 DataFrame
 
@@ -38,6 +51,8 @@ class MarketService:
             period: K线周期
             count: 数量
             adjust: 复权类型
+            min_date: 缓存最后一根 K 线早于该日期时视为未命中，强制重新拉取。
+                      复盘需要拿到复盘日那根 K 线，不能只读昨天的缓存。
 
         Returns:
             包含 date, open, close, high, low, volume, amount, turnover 的 DataFrame
@@ -45,7 +60,7 @@ class MarketService:
         code = normalize_stock_code(code)
 
         cached = self.cache.get(code, period, adjust)
-        if cached is not None and len(cached) >= count:
+        if cached is not None and len(cached) >= count and self._covers(cached, min_date):
             return cached.tail(count).reset_index(drop=True)
 
         data = self.client.kline(code, period, count, adjust)
