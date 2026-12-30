@@ -1,4 +1,6 @@
-/* 5/5 全命中 T+1/T+2 策略工作台：9:00 买卖操作清单 + 模拟盘跟踪 + 历史回测对照
+/* 5/5 全命中 T+1/T+2 策略工作台（v0.5.0）
+   功能：9:00 买卖操作清单 + 候选一键排雷 + 人工挂单草稿(dry-run) +
+        多档模拟盘跟踪 + 实盘偏差复盘 + 多参数回测 & 一键多方案叠加对比。
    包在 IIFE 里，避免与 app.js / ux.js / p1.js / p2.js 顶层标识符冲突。 */
 
 (() => {
@@ -17,7 +19,7 @@
     return btn.dataset.cid;
   }
 
-  function equitySvg(points, initialCash) {
+  function equitySvgFallback(points, initialCash) {
     const vals = [Number(initialCash || 100000)].concat(
       (points || []).map(p => Number(p.equity)).filter(Number.isFinite)
     );
@@ -38,6 +40,28 @@
     </svg>`;
   }
 
+  function renderEquityChart(container, points, initialCash, title = '模拟盘权益') {
+    if (!container) return;
+    const base = Number(initialCash || 100000);
+    const list = [{ date: '初始', equity: base, return_pct: 0 }].concat(
+      (points || []).filter(p => Number.isFinite(Number(p.equity))).map(p => ({
+        date: p.exit_date || p.pick_date || p.date || '',
+        equity: Number(p.equity),
+        return_pct: base > 0 ? Number(((Number(p.equity) / base - 1) * 100).toFixed(2)) : 0,
+      }))
+    );
+    if (window.STCharts && typeof window.STCharts.renderMultiLine === 'function' && list.length >= 2) {
+      window.STCharts.renderMultiLine(container, [{ name: title, points: list }], {
+        valueField: 'equity',
+        unit: '元',
+        height: 200,
+        label: title,
+      });
+      return;
+    }
+    container.innerHTML = equitySvgFallback(points, initialCash);
+  }
+
   function jumpToWrite(side, code, name, price, qty) {
     if ($('#w-side')) $('#w-side').value = side;
     if ($('#w-code')) $('#w-code').value = code || '';
@@ -47,6 +71,11 @@
     if ($('#w-strategy')) $('#w-strategy').value = '5/5全命中T+1';
     if (typeof ST.goTab === 'function') ST.goTab('write');
     if (typeof ST.toast === 'function') ST.toast(`已预填 ${code}，核对后勾选确认即可录入`, 'info');
+  }
+
+  function currentProfile() {
+    const sel = $('#ps-profile');
+    return (sel && sel.value) ? sel.value : 'default';
   }
 
   function renderAlert(a) {
@@ -98,9 +127,16 @@
   function renderSummary(d) {
     const m = d.metrics || {};
     const cfg = d.config || {};
+    const profSel = $('#ps-profile');
+    if (profSel && Array.isArray(d.profiles) && d.profiles.length) {
+      const cur = d.profile || profSel.value || 'default';
+      profSel.innerHTML = d.profiles.map(p =>
+        `<option value="${esc(p.profile)}"${p.profile === cur ? ' selected' : ''}>${esc(p.profile)}</option>`
+      ).join('');
+    }
     if ($('#ps-updated')) {
       $('#ps-updated').textContent = d.updated_at
-        ? `更新于 ${String(d.updated_at).replace('T', ' ')} · 已登记 ${d.registered_count || 0} 期`
+        ? `档位 ${d.profile || 'default'} · 更新于 ${String(d.updated_at).replace('T', ' ')} · 已登记 ${d.registered_count || 0} 期`
         : '尚未执行跟踪结算';
     }
     if ($('#ps-cards')) {
@@ -117,9 +153,7 @@
           `口径 ${cfg.slot || 'pm'} · 高开 ≤ ${cfg.max_gap_pct ?? '不限'}%`),
       ].join('');
     }
-    if ($('#ps-equity-chart')) {
-      $('#ps-equity-chart').innerHTML = equitySvg(d.equity || [], m.initial_cash);
-    }
+    renderEquityChart($('#ps-equity-chart'), d.equity || [], m.initial_cash, `模拟盘(${d.profile || 'default'})`);
 
     const pendingRows = (d.pending || []).map(p => {
       const codes = (p.picks || []).map(x => `${x.code}${x.name ? ' ' + x.name : ''}`).join('、');
@@ -148,20 +182,141 @@
     tableRows($('#ps-trades-table'), tradeRows, 10, '暂无策略成交记录，点击「执行今日结算」初始化');
   }
 
+  function renderReconcile(rec) {
+    const cardsEl = $('#ps-reconcile-cards');
+    if (cardsEl && rec) {
+      cardsEl.innerHTML = [
+        card('策略成交', fmt(rec.sim_count, 0) + ' 笔', 'neutral',
+          `实盘完整匹配 ${fmt(rec.matched_full_count, 0)} 笔`),
+        card('信号捕获率', finite(rec.capture_rate_pct, 1) + '%', 'neutral',
+          `买入匹配 ${fmt(rec.matched_buy_count, 0)} 笔`),
+        card('平均买入滑点',
+          rec.avg_entry_slippage_pct == null ? '—' : signed(rec.avg_entry_slippage_pct) + '%',
+          rec.avg_entry_slippage_pct == null ? 'neutral' : cls(-rec.avg_entry_slippage_pct)),
+        card('平均卖出滑点',
+          rec.avg_exit_slippage_pct == null ? '—' : signed(rec.avg_exit_slippage_pct) + '%',
+          rec.avg_exit_slippage_pct == null ? 'neutral' : cls(rec.avg_exit_slippage_pct)),
+        card('模拟 vs 实盘均收益',
+          `${signed(rec.sim_avg_return_pct)}% / ${rec.real_avg_return_pct == null ? '—' : signed(rec.real_avg_return_pct) + '%'}`,
+          'neutral'),
+      ].join('');
+    }
+    const statusMap = {
+      matched: '<span class="tag good">完整匹配</span>',
+      buy_only: '<span class="tag warn">仅买匹配</span>',
+      missed: '<span class="tag">未实盘</span>',
+    };
+    const rows = ((rec && rec.rows) || []).map(r => `<tr class="clickable" data-code="${esc(r.code)}">
+      <td>${esc(r.pick_date)}</td>
+      <td>${esc(r.code)}</td>
+      <td>${esc(r.name || '')}</td>
+      <td class="num">${finite(r.sim_entry)}</td>
+      <td class="num">${r.real_entry == null ? '-' : finite(r.real_entry)}</td>
+      <td class="num ${r.entry_slippage_pct == null ? '' : cls(-r.entry_slippage_pct)}">${r.entry_slippage_pct == null ? '-' : signed(r.entry_slippage_pct) + '%'}</td>
+      <td class="num">${finite(r.sim_exit)}</td>
+      <td class="num">${r.real_exit == null ? '-' : finite(r.real_exit)}</td>
+      <td class="num ${r.exit_slippage_pct == null ? '' : cls(r.exit_slippage_pct)}">${r.exit_slippage_pct == null ? '-' : signed(r.exit_slippage_pct) + '%'}</td>
+      <td class="num ${r.return_delta_pct == null ? '' : cls(r.return_delta_pct)}">${r.return_delta_pct == null ? '-' : signed(r.return_delta_pct) + '%'}</td>
+      <td>${statusMap[r.status] || esc(r.status)}</td>
+    </tr>`).join('');
+    tableRows($('#ps-reconcile-table'), rows, 11, '暂无可对比记录（录入真实交易后自动匹配）');
+  }
+
   async function loadPickStrategy() {
     clearError();
     if ($('#ps-alert-hint')) $('#ps-alert-hint').textContent = '加载中…';
+    const prof = encodeURIComponent(currentProfile());
     try {
-      const [summary, alert] = await Promise.all([
-        api('/api/pick-strategy/summary'),
+      const [summary, alert, reconcile] = await Promise.all([
+        api('/api/pick-strategy/summary?profile=' + prof),
         api('/api/pick-strategy/alert'),
+        api('/api/pick-strategy/reconcile?profile=' + prof).catch(() => null),
       ]);
       renderSummary(summary);
       renderAlert(alert);
+      if (reconcile) renderReconcile(reconcile);
       if ($('#ps-alert-hint')) $('#ps-alert-hint').textContent = '';
     } catch (e) {
       if ($('#ps-alert-hint')) $('#ps-alert-hint').textContent = '加载失败：' + String(e.message || e);
       showError(String(e.message || e));
+    }
+  }
+
+  async function runRiskCheck() {
+    const btn = $('#ps-risk-btn');
+    const box = $('#ps-risk-result');
+    clearError();
+    const orig = btn.textContent;
+    btn.disabled = true; btn.textContent = '排雷中…';
+    try {
+      const codes = ($('#ps-risk-codes') && $('#ps-risk-codes').value.trim()) || '';
+      const useLlm = !!($('#ps-risk-llm') && $('#ps-risk-llm').checked);
+      const q = `?codes=${encodeURIComponent(codes)}&use_llm=${useLlm}`;
+      const res = await api('/api/pick-strategy/risk-check' + q);
+      const items = res.items || [];
+      if (!items.length) {
+        box.innerHTML = `<div class="result-box dim">${esc(res.note || '无可扫描标的（请先输入代码或等待今日买入信号）')}</div>`;
+        box.classList.remove('hidden');
+        return;
+      }
+      const badge = lv => {
+        if (lv === 'high') return '<span class="tag bad">高危</span>';
+        if (lv === 'medium') return '<span class="tag warn">中危</span>';
+        return '<span class="tag good">低危</span>';
+      };
+      const rows = items.map(it => `<tr class="clickable" data-code="${esc(it.code)}">
+        <td>${esc(it.code)}</td>
+        <td>${esc(it.name || '')}</td>
+        <td>${badge(it.risk_level)}</td>
+        <td class="num">${fmt(it.risk_score, 0)}</td>
+        <td>${esc(it.verdict || '')}</td>
+        <td>${(it.flags || []).length ? it.flags.map(f => esc(f.message)).join('<br>') : '<span class="dim">规则全部放行</span>'}${it.llm_note ? `<div class="dim">${esc(it.llm_note)}</div>` : ''}</td>
+      </tr>`).join('');
+      box.innerHTML = `<div class="result-box">
+        <div class="section-head">
+          <h3>🛡️ 候选股排雷结果</h3>
+          <span class="dim">共 ${res.total} 只 · 高危 ${res.high_count} / 中危 ${res.medium_count} / 低危 ${res.low_count}</span>
+        </div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>代码</th><th>名称</th><th>等级</th><th class="num">风险分</th><th>结论</th><th>命中详情</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table></div>
+      </div>`;
+      box.classList.remove('hidden');
+    } catch (e) {
+      showError(String(e.message || e));
+    } finally {
+      btn.disabled = false; btn.textContent = orig;
+    }
+  }
+
+  async function runGenerateDrafts() {
+    const btn = $('#ps-draft-btn');
+    clearError();
+    if (!$('#ps-draft-confirm').checked) {
+      showError('请先勾选「确认生成人工挂单草稿」');
+      return;
+    }
+    const orig = btn.textContent;
+    btn.disabled = true; btn.textContent = '生成中…';
+    try {
+      const res = await post('/api/write/pick-strategy/drafts', {
+        confirm: true,
+        client_id: clientId(btn),
+        include_sell: true,
+      });
+      delete btn.dataset.cid;
+      $('#ps-draft-confirm').checked = false;
+      const r = res.result || {};
+      const files = (r.draft_files || []).join(' · ');
+      $('#ps-draft-hint').textContent =
+        `已生成人工挂单草稿（dry_run=True）：新建 ${fmt(r.created, 0)} / 已有 ${fmt(r.duplicated, 0)}` +
+        (files ? ` · 文件：${files}` : '');
+    } catch (e) {
+      showError(String(e.message || e));
+    } finally {
+      btn.disabled = false; btn.textContent = orig;
+      if (ST.syncConfirmGates) ST.syncConfirmGates();
     }
   }
 
@@ -178,6 +333,7 @@
       const res = await post('/api/write/pick-strategy/track', {
         confirm: true,
         client_id: clientId(btn),
+        profile: currentProfile(),
       });
       delete btn.dataset.cid;
       $('#ps-track-confirm').checked = false;
@@ -193,18 +349,29 @@
     }
   }
 
-  async function runBacktestCompare() {
+  function numOrNull(id) {
+    const el = $(id);
+    if (!el) return null;
+    const raw = String(el.value || '').trim();
+    return raw === '' ? null : Number(raw);
+  }
+
+  async function runBacktestSingle() {
     const btn = $('#ps-bt-run');
     clearError();
     const orig = btn.textContent;
     btn.disabled = true; btn.textContent = '回测中…';
     if ($('#ps-bt-hint')) $('#ps-bt-hint').textContent = '正在重放历史 daily_picks…';
     try {
-      const gapRaw = $('#ps-bt-gap').value.trim();
       const d = await post('/api/pick-strategy/backtest', {
         slot: $('#ps-bt-slot').value,
         require_full_match: $('#ps-bt-full').checked,
-        max_gap_pct: gapRaw === '' ? null : Number(gapRaw),
+        max_gap_pct: numOrNull('#ps-bt-gap'),
+        hold_days: Number(($('#ps-bt-hold') && $('#ps-bt-hold').value) || 1),
+        stop_loss_pct: numOrNull('#ps-bt-sl'),
+        take_profit_pct: numOrNull('#ps-bt-tp'),
+        market_filter_ma: numOrNull('#ps-bt-ma'),
+        bear_position_scale: Number(($('#ps-bt-bear') && $('#ps-bt-bear').value) || 0),
         initial_cash: Number($('#ps-bt-cash').value || 100000),
       });
       const days = d.days || [];
@@ -216,16 +383,75 @@
           ${card('胜率', finite(d.win_rate, 1) + '%', 'neutral',
             `${fmt(d.win_count, 0)} / ${fmt(d.trade_count, 0)} 笔`)}
           ${card('盈亏比', finite(d.profit_loss_ratio, 2))}
-          ${card('高开放弃', fmt(d.skipped_gap, 0) + ' 笔', 'neutral',
+          ${card('过滤统计', `高开 ${fmt(d.skipped_gap, 0)} / 弱市 ${fmt(d.skipped_market, 0)}`, 'neutral',
             `费用 ${fmt((d.total_commission || 0) + (d.total_tax || 0))} 元`)}
         </div>
         <div class="result-box">
           <h3>回测每日权益</h3>
-          <div class="chart">${equitySvg(days, d.initial_cash)}</div>
+          <div id="ps-bt-chart" class="chart"></div>
         </div>`;
-      if ($('#ps-bt-hint')) $('#ps-bt-hint').textContent = `完成：共 ${days.length} 个交易批次、${d.trade_count || 0} 笔成交`;
+      renderEquityChart($('#ps-bt-chart'), days, d.initial_cash, '回测方案权益');
+      if ($('#ps-bt-hint')) {
+        $('#ps-bt-hint').textContent = `完成：共 ${days.length} 个交易批次、${d.trade_count || 0} 笔成交`;
+      }
     } catch (e) {
       if ($('#ps-bt-hint')) $('#ps-bt-hint').textContent = '回测失败';
+      showError(String(e.message || e));
+    } finally {
+      btn.disabled = false; btn.textContent = orig;
+    }
+  }
+
+  async function runMultiCompare() {
+    const btn = $('#ps-bt-compare');
+    const out = $('#ps-compare-result');
+    clearError();
+    const orig = btn.textContent;
+    btn.disabled = true; btn.textContent = '对比中…';
+    if ($('#ps-bt-hint')) $('#ps-bt-hint').textContent = '正在并行对比 4 套策略参数…';
+    try {
+      const comp = await post('/api/pick-strategy/compare', {
+        slot: $('#ps-bt-slot').value,
+        initial_cash: Number($('#ps-bt-cash').value || 100000),
+      });
+      const profiles = comp.profiles || [];
+      const rows = profiles.map(p => `<tr>
+        <td><strong>${esc(p.name)}</strong></td>
+        <td class="num ${cls(p.total_return_pct)}">${signed(p.total_return_pct)}%</td>
+        <td class="num down">${finite(p.max_drawdown_pct, 2)}%</td>
+        <td class="num">${fmt(p.trade_count, 0)}</td>
+        <td class="num">${finite(p.win_rate, 1)}%</td>
+        <td class="num">${finite(p.profit_loss_ratio, 2)}</td>
+        <td class="num">${fmt(p.skipped_gap, 0)}</td>
+        <td class="num">${fmt(p.skipped_market, 0)}</td>
+      </tr>`).join('');
+      out.innerHTML = `<div class="result-box">
+        <h3>📊 多方案收益曲线叠加对比（点击图例可单独显隐）</h3>
+        <div id="ps-compare-chart" class="chart"></div>
+      </div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>方案</th><th class="num">累计收益</th><th class="num">最大回撤</th>
+          <th class="num">成交笔数</th><th class="num">胜率</th><th class="num">盈亏比</th>
+          <th class="num">高开放弃</th><th class="num">弱市跳过</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table></div>`;
+
+      const chartEl = $('#ps-compare-chart');
+      if (window.STCharts && typeof window.STCharts.renderMultiLine === 'function') {
+        const seriesWithInit = (comp.series || []).map(s => ({
+          name: s.name,
+          points: [{ date: '初始', return_pct: 0, equity: Number($('#ps-bt-cash').value || 100000) }].concat(s.points || []),
+        }));
+        window.STCharts.renderMultiLine(chartEl, seriesWithInit, {
+          valueField: 'return_pct',
+          unit: '%',
+          height: 240,
+          label: '多策略收益率对比',
+        });
+      }
+      if ($('#ps-bt-hint')) $('#ps-bt-hint').textContent = `对比完成：已生成 ${profiles.length} 套方案叠加曲线`;
+    } catch (e) {
+      if ($('#ps-bt-hint')) $('#ps-bt-hint').textContent = '对比失败';
       showError(String(e.message || e));
     } finally {
       btn.disabled = false; btn.textContent = orig;
@@ -247,8 +473,12 @@
 
   register('strategy', loadPickStrategy);
   if ($('#ps-refresh')) $('#ps-refresh').addEventListener('click', loadPickStrategy);
+  if ($('#ps-profile')) $('#ps-profile').addEventListener('change', loadPickStrategy);
+  if ($('#ps-risk-btn')) $('#ps-risk-btn').addEventListener('click', runRiskCheck);
+  if ($('#ps-draft-btn')) $('#ps-draft-btn').addEventListener('click', runGenerateDrafts);
   if ($('#ps-track-btn')) $('#ps-track-btn').addEventListener('click', runTrack);
-  if ($('#ps-bt-run')) $('#ps-bt-run').addEventListener('click', runBacktestCompare);
+  if ($('#ps-bt-run')) $('#ps-bt-run').addEventListener('click', runBacktestSingle);
+  if ($('#ps-bt-compare')) $('#ps-bt-compare').addEventListener('click', runMultiCompare);
   if ($('#ps-buy-table')) $('#ps-buy-table').addEventListener('click', handlePrefillClick);
   if ($('#ps-sell-table')) $('#ps-sell-table').addEventListener('click', handlePrefillClick);
 })();

@@ -80,7 +80,10 @@
 | 自定义策略自动发现 | ✅ | `strategies/` 放 `.py` 自动注册；Web「策略实验室」内可视化编辑/保存/删除，即时热重载；`tests/test_strategies.py`、`tests/test_web_api.py` |
 | 策略信号可视化 | ✅ | `stock-ai chart-strategy <code> -s <策略> --param k=v`；Web「策略实验室」内嵌同一张图（`/api/lab/chart`） |
 | 5/5 策略闭环与运维台（v0.3.0） | ✅ | 5/5 全命中 T+1/T+2 策略回测/模拟盘跟踪/9:00 操作台进 Web UI（`panel-strategy`）与 CLI（`pick-bt`/`pick-track`/`pick-alert`）；设置页接入定时任务/日志/存储健康面板与 `stock-ai gc`；Web API 拆为 9 个分域路由；SQLite 启用 WAL + 短会话管理；补齐 2027 休市表与跨年自检；Transformer 接入融合预测 |
-| 执行层 / 订单编排（阶段 0+1） | ⏸ **已实现，冻结不开放** | 代码与测试保留，CLI 入口由 `features.order_enabled=false` 关闭 |
+| 运维自动化与工程收口（v0.3.x） | ✅ | 模型周度增量补训 `ModelSyncService` + `scripts/scheduled_model_sync.py` + `stock-ai model-sync`；全 A 预筛批次失败重试；Web 运维后台任务管理器（补跑摘选 / 补训模型 / 测试推送 / 日志末尾查看）；收紧 `ruff` 规则（F/E9/W/C4/B）；TUI 标记维护冻结；补齐 `pool_loader` / `model_sync` / `ops` 单测 |
+| 策略纵深、排雷与半自动挂单桥接（v0.4.0） | ✅ | `PickStrategyService` 支持 `hold_days`、严格遵循 A 股 T+1 的止损/止盈、`market_filter_ma` 大盘均线仓位过滤、多配置档并行跟踪、`compare_profiles()` 多方案对比、`reconcile_real_trades()` 实盘滑点/捕获率复盘；新增候选股排雷引擎 `RiskScreenService`（零 LLM 规则基线 + 可选 LLM 复核、`stock-ai risk-check`）；9:00 清单一键生成 `ManualBroker` 人工挂单草稿（强制 `dry_run=True`） |
+| 离线交互图表与 Web 体验升级（v0.5.0） | ✅ | 新增零 CDN 离线交互图表模块 `app/web/static/charts.js`（OHLC 蜡烛图 + MA5/10/20 + 成交量 + 窗口缩放 + 十字光标 + 多曲线叠加对比）；升级「行情」「5/5 策略」「设置运维」三大页面；`scripts/js_smoke.mjs` 扩展至 8 脚本全链路断言 |
+| 执行层 / 订单编排（阶段 0+1） | ⏸ **已实现，冻结不开放** | 代码与测试保留，CLI 入口由 `features.order_enabled=false` 关闭；9:00 策略草稿桥接仅使用 `ManualBroker` 的 `dry_run=True` 人工草稿模式 |
 | QMT / Ptrade 真实通道（阶段 3） | ⬜ 未做 | 需券商量化权限与测试环境，未经验证不接 |
 
 ## Web UI 分期（设计见 `docs/plans/2026-11-04-web-ui-design.md`）
@@ -119,12 +122,10 @@
    `STOCK_AI_NOTIFICATION__CHANNELS__PUSHPLUS__TOKEN`，`config.yaml` 已清空。
 2. ~~**交易日历的节假日需要人工维护**：`config.yaml` 的 `market.holidays`，
    每年初按交易所公告填一次，否则只会按周末判断。~~
-   ✅ 2026 年已按沪深交易所公告填好（`config.yaml.example` 同步），每年初仍需更新一次。
-3. **测试覆盖率约 24%**：`smart_digest`、`pool_loader`、`watch`、TUI、可视化仍是空白，
-   后续改这些模块前应先补特征测试。
-4. **`data/models/ml/` 下有 6 个我在冒烟测试期间误训练的模型**
-   （sz300999 / sz000651 / sz000625 的 rf、xgb，文件名日期为 20261030），
-   可直接删除：`remove-item data/models/ml/*20261030*.joblib`。
+   ✅ 2026 与 2027 年已按沪深交易所公告填好（`config.yaml.example` 同步），`stock-ai doctor` 已自动巡检下一年节假日配置。
+3. **测试覆盖持续推进**：`pool_loader`、`model_sync_service`、`risk_screen_service`、`pick_strategy_service`、`ops_service` 与 Web 8 脚本冒烟已补齐单测；`watch` / TUI / matplotlib 可视化维持低变更与冻结策略。
+4. ~~**`data/models/ml/` 下有 6 个冒烟测试误训练的模型**~~
+   ✅ 已通过 `stock-ai gc --apply` 纳入常态化安全清理机制。
 5. **Alembic 迁移与 `init_db()` 并存**：日常 CLI 仍走 `init_db()`；改模型后需
    `alembic revision --autogenerate` 生成迁移，否则迁移会落后于 ORM 定义。
    ✅ 2026-11-25 已对现有库 `alembic stamp head` + 补迁移 `74ac64923d7f`

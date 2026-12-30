@@ -163,9 +163,14 @@ async function loadQuotes() {
 async function loadKline() {
   const code = $('kline-code').value.trim();
   if (!code) { showError('请输入股票代码'); return; }
-  const d = await api('/api/kline?code=' + encodeURIComponent(code) + '&count=120');
+  const d = await api('/api/kline?code=' + encodeURIComponent(code) + '&count=240');
   const rows = (d.rows || []).filter(r => r.close !== null && r.close !== undefined);
   if (rows.length < 2) { $('chart').innerHTML = '<span class="dim">K 线数据不足</span>'; return; }
+
+  if (window.STCharts && typeof window.STCharts.renderCandlestick === 'function') {
+    window.STCharts.renderCandlestick($('chart'), rows, { code: d.code || code, initialWindow: 90 });
+    return;
+  }
 
   const vals = rows.map(r => Number(r.close));
   const min = Math.min(...vals), max = Math.max(...vals), span = (max - min) || 1;

@@ -222,7 +222,7 @@
         <tbody></tbody>
       </table></div>
 
-      <div class="section-head"><h2>K 线走势</h2><span class="dim">收盘价折线，近 120 个交易日</span></div>
+      <div class="section-head"><h2>K 线走势</h2><span class="dim">交互式蜡烛图 + MA5/10/20 + 成交量，支持窗口缩放与十字光标</span></div>
       <div class="toolbar">
         <input id="kline-code" type="text" value="sz002555" placeholder="股票代码">
         <button id="kline-btn" class="btn ghost">绘制</button>
@@ -447,20 +447,38 @@
         <thead><tr><th>任务</th><th>上次状态</th><th>运行模式</th><th>上次运行</th><th>下次运行</th></tr></thead>
         <tbody></tbody></table></div>
 
-      <div class="section-head"><h2>近期日志摘要</h2><span class="dim">按日志类型读取最新一份的错误/告警数</span></div>
+      <div class="section-head"><h2>近期日志摘要</h2><span class="dim">按日志类型读取最新一份的错误/告警数，支持在线查看末尾</span></div>
       <div class="table-wrap"><table id="ops-logs">
-        <thead><tr><th>模块</th><th>最新文件</th><th>更新时间</th><th class="num">错误</th><th class="num">告警</th><th>最新摘要</th></tr></thead>
+        <thead><tr><th>模块</th><th>最新文件</th><th>更新时间</th><th class="num">错误</th><th class="num">告警</th><th>最新摘要</th><th>操作</th></tr></thead>
         <tbody></tbody></table></div>
+      <div id="ops-log-viewer" class="result-box ops-log-viewer hidden">
+        <div class="ops-log-head">
+          <strong id="ops-log-title">日志末尾</strong>
+          <button id="ops-log-close" type="button" class="btn ghost">关闭</button>
+        </div>
+        <pre id="ops-log-content" class="ops-log-pre"></pre>
+      </div>
 
-      <div class="section-head"><h2>本地存储与模型巡检</h2><span class="dim">与 stock-ai gc 同源 · 默认不删报告与在用模型</span></div>
+      <div class="section-head"><h2>本地存储与运维任务台</h2><span class="dim">与 stock-ai gc / model-sync 同源 · 写操作均需勾选确认</span></div>
       <div id="ops-storage-cards" class="cards small"></div>
       <div id="ops-storage-hints" class="result-box dim"></div>
       <div class="result-box">
-        <label class="confirm" data-gate="ops-gc-btn"><input id="ops-gc-confirm" type="checkbox"> 确认清理孤儿/旧版模型、过期 K 线缓存、30 天前日志与旧审计记录</label>
+        <label class="confirm" data-gate="ops-gc-btn,ops-test-notify-btn,ops-backfill-btn,ops-sync-models-btn"><input id="ops-gc-confirm" type="checkbox"> 确认执行运维写操作（存储清理 / 测试推送 / 补跑摘选 / 增量补训模型）</label>
         <div class="toolbar">
           <button id="ops-gc-btn" class="btn primary">一键安全清理</button>
+          <button id="ops-test-notify-btn" class="btn ghost">发送测试推送</button>
+          <select id="ops-backfill-slot" class="mini-select" aria-label="补跑时段">
+            <option value="pm">收盘版 (pm 15:30)</option>
+            <option value="am">午盘版 (am 11:30)</option>
+          </select>
+          <button id="ops-backfill-btn" class="btn ghost">补跑每日摘选</button>
+          <button id="ops-sync-models-btn" class="btn ghost">增量补训模型</button>
           <button id="ops-refresh-btn" class="btn ghost">刷新运维状态</button>
-          <span id="ops-gc-hint" class="dim"></span>
+        </div>
+        <div class="toolbar"><span id="ops-gc-hint" class="dim"></span></div>
+        <div id="ops-task-progress" class="scan-progress hidden">
+          <div class="scan-bar"><div id="ops-task-bar"></div></div>
+          <span id="ops-task-text" class="dim"></span>
         </div>
       </div>
 
@@ -479,8 +497,12 @@
       </div>
       <div class="toolbar">
         <button id="ps-refresh" class="btn ghost">刷新跟踪与清单</button>
+        <input id="ps-risk-codes" type="text" placeholder="排雷代码（留空=自动扫今日买入候选）">
+        <label class="toggle"><input id="ps-risk-llm" type="checkbox"> LLM 复核</label>
+        <button id="ps-risk-btn" class="btn ghost">🛡️ 一键排雷</button>
         <span id="ps-alert-hint" class="dim"></span>
       </div>
+      <div id="ps-risk-result" class="hidden"></div>
       <div class="two-col">
         <div>
           <div class="section-head"><h3>🟢 今日买入清单</h3><span id="ps-buy-sub" class="dim"></span></div>
@@ -496,12 +518,20 @@
         </div>
       </div>
       <div id="ps-alert-notes" class="warnings"></div>
+      <div class="result-box">
+        <label class="confirm" data-gate="ps-draft-btn"><input id="ps-draft-confirm" type="checkbox"> 确认把今日 9:00 清单生成为 ManualBroker 人工核对挂单草稿（强制 dry-run，绝不自动实盘发单）</label>
+        <div class="toolbar">
+          <button id="ps-draft-btn" class="btn ghost">📝 生成人工挂单草稿</button>
+          <span id="ps-draft-hint" class="dim"></span>
+        </div>
+      </div>
 
       <div class="section-head"><h2>模拟盘策略跟踪</h2><span id="ps-updated" class="dim"></span></div>
       <div id="ps-cards" class="cards"></div>
       <div class="result-box">
         <label class="confirm" data-gate="ps-track-btn"><input id="ps-track-confirm" type="checkbox"> 确认执行模拟盘登记与到期结算（幂等，写入 pick_strategy_account.json）</label>
         <div class="toolbar">
+          <label>配置档 <select id="ps-profile" class="mini-select"><option value="default">default</option></select></label>
           <button id="ps-track-btn" class="btn primary">执行今日结算</button>
           <span id="ps-track-hint" class="dim"></span>
         </div>
@@ -511,7 +541,7 @@
         <div id="ps-equity-chart" class="chart"><span class="dim">暂无已结算数据</span></div>
       </div>
 
-      <div class="section-head"><h2>待结算信号</h2><span class="dim">已登记、等待 T+2 收盘定稿</span></div>
+      <div class="section-head"><h2>待结算信号</h2><span class="dim">已登记、等待卖出日收盘定稿</span></div>
       <div class="table-wrap"><table id="ps-pending-table">
         <thead><tr><th>信号日</th><th>买入日</th><th>卖出日</th><th class="num">标的数</th><th>股票列表</th></tr></thead>
         <tbody></tbody></table></div>
@@ -521,20 +551,33 @@
         <thead><tr><th>信号日</th><th>代码</th><th>名称</th><th class="num">信号收</th><th class="num">买开盘</th><th class="num">卖开盘</th><th class="num">高开%</th><th class="num">股数</th><th class="num">收益%</th><th class="num">盈亏</th></tr></thead>
         <tbody></tbody></table></div>
 
-      <div class="section-head"><h2>历史回测对照</h2><span class="dim">基于 daily_picks 全量重放，对比 5/5 限制与不同高开上限</span></div>
+      <div class="section-head"><h2>实盘 vs 模拟盘执行偏差复盘</h2><span class="dim">自动匹配本地 trades 表，统计信号捕获率与开盘滑点</span></div>
+      <div id="ps-reconcile-cards" class="cards small"></div>
+      <div class="table-wrap"><table id="ps-reconcile-table">
+        <thead><tr><th>信号日</th><th>代码</th><th>名称</th><th class="num">模拟买</th><th class="num">实盘买</th><th class="num">买滑点</th><th class="num">模拟卖</th><th class="num">实盘卖</th><th class="num">卖滑点</th><th class="num">收益差</th><th>状态</th></tr></thead>
+        <tbody></tbody></table></div>
+
+      <div class="section-head"><h2>历史回测对照与多方案叠加对比</h2><span class="dim">基于 daily_picks 全量重放，支持持仓天数 / T+1 止盈止损 / 大盘均线过滤</span></div>
       <div class="result-box" data-enter="ps-bt-run">
         <div class="form-grid">
           <label>信号时段<select id="ps-bt-slot"><option value="pm">收盘版 (pm 15:30)</option><option value="am">午盘版 (am 11:30)</option></select></label>
           <label>高开上限 (%)<input id="ps-bt-gap" type="number" value="3.0" step="0.5" min="0" max="20"></label>
+          <label>持仓交易日数<input id="ps-bt-hold" type="number" value="1" min="1" max="20"></label>
+          <label>止损 (%) 留空关闭<input id="ps-bt-sl" type="number" step="0.5" min="0.5" max="30" placeholder="如 5"></label>
+          <label>止盈 (%) 留空关闭<input id="ps-bt-tp" type="number" step="0.5" min="0.5" max="50" placeholder="如 8"></label>
+          <label>大盘 MA 过滤<input id="ps-bt-ma" type="number" min="5" max="250" placeholder="如 20"></label>
+          <label>弱市仓位系数<input id="ps-bt-bear" type="number" value="0" step="0.1" min="0" max="1"></label>
           <label>初始资金<input id="ps-bt-cash" type="number" value="100000" step="10000" min="1000"></label>
         </div>
         <label class="toggle block"><input id="ps-bt-full" type="checkbox" checked> 仅跟踪 5/5 全命中</label>
         <div class="toolbar">
-          <button id="ps-bt-run" class="btn primary">运行回测对照</button>
+          <button id="ps-bt-run" class="btn primary">运行单方案回测</button>
+          <button id="ps-bt-compare" class="btn ghost">📊 一键多方案对比</button>
           <span id="ps-bt-hint" class="dim"></span>
         </div>
       </div>
       <div id="ps-bt-result"></div>
+      <div id="ps-compare-result"></div>
     </section>
 
     <!-- 市场摘选 -->
@@ -638,6 +681,7 @@
     </aside>
   </div>
 
+  <script src="/static/charts.js"></script>
   <script src="/static/app.js"></script>
   <script src="/static/ux.js"></script>
   <script src="/static/p1.js"></script>

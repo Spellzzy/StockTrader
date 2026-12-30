@@ -147,7 +147,7 @@ if (!globalThis.Event) {
 let asyncFailures = 0;
 process.on("unhandledRejection", () => { asyncFailures += 1; });
 
-const names = ["app.js", "ux.js", "p1.js", "p2.js", "detail.js", "scan.js", "pick_strategy.js"];
+const names = ["charts.js", "app.js", "ux.js", "p1.js", "p2.js", "detail.js", "scan.js", "pick_strategy.js"];
 const combined = names
   .map((name) => readFileSync(join(root, "app/web/static", name), "utf-8"))
   .join("\n;\n");
@@ -173,6 +173,9 @@ const mustNotCache = [
   "/api/scan/status?task_id=abc",
   "/api/scan/config",
   "/api/stock/detail?code=sh600519",
+  "/api/ops/task/status?task_id=abc",
+  "/api/ops/logs/stock-ai.log",
+  "/api/pick-strategy/reconcile",
 ];
 const mustCache = [
   "/api/backtest/run", "/api/backtest/compare",
@@ -1383,6 +1386,44 @@ globalThis.fetch = async (url) => {
         missing_watched_models: ["sh600343"], expired_active_models: [] },
     } }) };
   }
+  if (u.startsWith("/api/pick-strategy/reconcile")) {
+    return { ok: true, json: async () => ({ ok: true, data: {
+      profile: "default", sim_count: 2, matched_buy_count: 1, matched_full_count: 1,
+      capture_rate_pct: 50.0, avg_entry_slippage_pct: 0.4, avg_exit_slippage_pct: -0.2,
+      sim_avg_return_pct: 2.5, real_avg_return_pct: 2.1,
+      rows: [{ pick_date: "2026-12-22", code: "sh600519", name: "贵州茅台",
+        sim_entry: 10.1, real_entry: 10.14, entry_slippage_pct: 0.4,
+        sim_exit: 10.5, real_exit: 10.48, exit_slippage_pct: -0.19,
+        sim_return_pct: 3.8, real_return_pct: 3.35, return_delta_pct: -0.45, status: "matched" }],
+    } }) };
+  }
+  if (u.startsWith("/api/pick-strategy/risk-check")) {
+    return { ok: true, json: async () => ({ ok: true, data: {
+      total: 1, high_count: 1, medium_count: 0, low_count: 0,
+      items: [{ code: "sh600001", name: "*ST测试", risk_level: "high", risk_score: 85,
+        verdict: "高风险 · 建议规避", flags: [{ level: "high", message: "命中立案关键词" }] }],
+    } }) };
+  }
+  if (u.startsWith("/api/pick-strategy/compare")) {
+    return { ok: true, json: async () => ({ ok: true, data: {
+      profiles: [
+        { name: "基准 T+2", total_return_pct: 8.6, max_drawdown_pct: -2.1, trade_count: 10,
+          win_rate: 60.0, profit_loss_ratio: 1.5, skipped_gap: 1, skipped_market: 0 },
+        { name: "大盘 MA20", total_return_pct: 10.2, max_drawdown_pct: -1.2, trade_count: 7,
+          win_rate: 71.4, profit_loss_ratio: 1.9, skipped_gap: 0, skipped_market: 3 },
+      ],
+      series: [
+        { name: "基准 T+2", points: [{ date: "2026-12-20", return_pct: 3.1 }, { date: "2026-12-25", return_pct: 8.6 }] },
+        { name: "大盘 MA20", points: [{ date: "2026-12-20", return_pct: 4.0 }, { date: "2026-12-25", return_pct: 10.2 }] },
+      ],
+    } }) };
+  }
+  if (u.startsWith("/api/ops/logs/")) {
+    return { ok: true, json: async () => ({ ok: true, data: {
+      name: "digest_20261230.log", total_lines: 42, shown_lines: 2, size: 512,
+      content: "2026-12-30 INFO 智能日报开始\n2026-12-30 INFO 智能日报完成",
+    } }) };
+  }
   if (u.startsWith("/api/settings")) {
     return { ok: true, json: async () => ({ ok: true, data: { rows: [], note: "只读" } }) };
   }
@@ -1420,12 +1461,50 @@ if (!opsTasksTbody.innerHTML.includes("无黑框")) {
 if (!document.getElementById("ops-storage-hints").textContent.includes("sh600343")) {
   throw new Error("设置页未渲染自选缺模型提示");
 }
+
+/* v0.5.0 新增：交互式蜡烛图 / 多策略曲线叠加 / 一键排雷 / 实盘复盘 / 日志末尾查看 */
+if (!globalThis.STCharts || typeof globalThis.STCharts.renderCandlestick !== "function") {
+  throw new Error("charts.js 未暴露 STCharts.renderCandlestick / renderMultiLine");
+}
+const kBox = document.getElementById("chart");
+globalThis.STCharts.renderCandlestick(kBox, [
+  { date: "2026-12-20", open: 10, high: 10.5, low: 9.8, close: 10.3, volume: 120000 },
+  { date: "2026-12-21", open: 10.3, high: 10.8, low: 10.1, close: 10.7, volume: 150000 },
+  { date: "2026-12-22", open: 10.7, high: 10.9, low: 10.2, close: 10.4, volume: 110000 },
+], { code: "sh600519" });
+if (!kBox.innerHTML.includes("<svg") || !kBox.innerHTML.includes("MA20") || !kBox.innerHTML.includes("st-zoom-btn")) {
+  throw new Error("交互式 K 线蜡烛图未正确渲染 SVG/均线/缩放按钮");
+}
+
+document.getElementById("ps-risk-btn").dispatchEvent({ type: "click" });
+await new Promise((r) => setTimeout(r, 40));
+if (!document.getElementById("ps-risk-result").innerHTML.includes("命中立案关键词")) {
+  throw new Error("5/5 策略一键排雷未渲染风险详情");
+}
+document.getElementById("ps-bt-compare").dispatchEvent({ type: "click" });
+await new Promise((r) => setTimeout(r, 40));
+if (!document.getElementById("ps-compare-result").innerHTML.includes("大盘 MA20")) {
+  throw new Error("5/5 策略一键多方案对比未渲染方案表");
+}
+if (!document.getElementById("ps-reconcile-cards").innerHTML.includes("50.0%")) {
+  throw new Error("实盘 vs 模拟盘偏差复盘卡片未渲染捕获率");
+}
+
+document.getElementById("ops-logs").dispatchEvent({
+  type: "click",
+  target: { closest: (sel) => sel === "button[data-log-file]" ? { dataset: { logFile: "digest_20261230.log" } } : null },
+});
+await new Promise((r) => setTimeout(r, 40));
+if (!document.getElementById("ops-log-content").textContent.includes("智能日报完成")) {
+  throw new Error("设置页日志末尾查看器未加载日志正文");
+}
+
 globalThis.fetch = psFetchOrig;
-console.log("  5/5 策略工作台与运维健康面板断言 OK");
+console.log("  5/5 策略工作台、交互图表与运维面板断言 OK");
 
 await new Promise((r) => setTimeout(r, 120));
 if (asyncFailures > 0) {
   console.error(`发现 ${asyncFailures} 个未处理的异步错误`);
   process.exit(1);
 }
-console.log("JS 冒烟测试通过：七个脚本顶层与关键交互行为均正常");
+console.log("JS 冒烟测试通过：八个脚本顶层与关键交互行为均正常");

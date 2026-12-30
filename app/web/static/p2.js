@@ -209,8 +209,9 @@ async function loadOpsHealth() {
             <td class="num ${l.errors > 0 ? 'down' : ''}">${fmt(l.errors, 0)}</td>
             <td class="num">${fmt(l.warnings, 0)}</td>
             <td class="dim">${esc(l.last_error || l.last_line || '无内容')}</td>
+            <td>${l.file ? `<button type="button" class="btn ghost" data-log-file="${esc(l.file)}">查看末尾</button>` : '-'}</td>
           </tr>`).join('')
-        : '<tr><td class="empty" colspan="6">暂无日志文件</td></tr>';
+        : '<tr><td class="empty" colspan="7">暂无日志文件</td></tr>';
     }
 
     const st = h.storage || {};
@@ -253,6 +254,111 @@ async function runOpsGc() {
   await loadOpsHealth();
 }
 
+async function openOpsLog(file) {
+  clearError();
+  const box = $('#ops-log-viewer');
+  const title = $('#ops-log-title');
+  const pre = $('#ops-log-content');
+  if (!box || !pre) return;
+  if (title) title.textContent = `加载日志 ${file}…`;
+  box.classList.remove('hidden');
+  try {
+    const d = await api('/api/ops/logs/' + encodeURIComponent(file) + '?lines=120');
+    if (title) {
+      title.textContent = `${d.name}（展示末尾 ${d.shown_lines} / 共 ${d.total_lines} 行 · ${fmtBytes(d.size)}）`;
+    }
+    pre.textContent = d.content || '（文件为空）';
+  } catch (e) {
+    if (title) title.textContent = `读取失败：${file}`;
+    pre.textContent = String(e.message || e);
+  }
+}
+
+let opsPollTimer = null;
+
+function stopOpsPoll() {
+  if (opsPollTimer) {
+    clearInterval(opsPollTimer);
+    opsPollTimer = null;
+  }
+}
+
+function renderOpsTask(task) {
+  const wrap = $('#ops-task-progress');
+  const bar = $('#ops-task-bar');
+  const txt = $('#ops-task-text');
+  if (!wrap) return;
+  if (!task) {
+    wrap.classList.add('hidden');
+    return;
+  }
+  wrap.classList.remove('hidden');
+  if (bar) bar.style.width = `${Math.max(5, Math.min(100, Number(task.progress || 0)))}%`;
+  if (txt) txt.textContent = `[${task.title}] ${task.message || task.status} (${task.progress || 0}%)`;
+}
+
+function pollOpsTask(taskId) {
+  stopOpsPoll();
+  const tick = async () => {
+    try {
+      const d = await api('/api/ops/task/status?task_id=' + encodeURIComponent(taskId));
+      const task = d && d.task;
+      if (!task) { stopOpsPoll(); return; }
+      renderOpsTask(task);
+      if (task.status === 'done' || task.status === 'failed') {
+        stopOpsPoll();
+        if ($('#ops-gc-hint')) {
+          $('#ops-gc-hint').textContent = task.status === 'done'
+            ? `任务完成：${task.message || task.title}`
+            : `任务失败：${task.error || task.message}`;
+        }
+        await loadOpsHealth();
+      }
+    } catch (e) {
+      stopOpsPoll();
+    }
+  };
+  tick();
+  opsPollTimer = setInterval(tick, 1800);
+}
+
+async function runOpsTestNotify() {
+  const btn = $('#ops-test-notify-btn');
+  const d = await doWrite(btn, '/api/write/ops/test-notify', {}, { confirmId: 'ops-gc-confirm', hintId: 'ops-gc-hint' });
+  if (!d) return;
+  const chs = ((d.result || {}).channels) || [];
+  const summary = chs.map(c => `${c.channel}:${c.ok ? '成功' : ('失败(' + (c.error || '') + ')')}`).join(' · ');
+  $('#ops-gc-hint').textContent = '测试推送完成：' + (summary || '已发送');
+}
+
+async function runOpsBackfill() {
+  const btn = $('#ops-backfill-btn');
+  const slot = ($('#ops-backfill-slot') && $('#ops-backfill-slot').value) || 'pm';
+  const d = await doWrite(btn, '/api/write/ops/run-daily-pick', { slot }, { confirmId: 'ops-gc-confirm', hintId: 'ops-gc-hint' });
+  if (!d) return;
+  const r = d.result || {};
+  $('#ops-gc-hint').textContent = r.already_running
+    ? `已有任务运行中（${r.title || r.task_id}），正在跟踪进度…`
+    : `已启动后台补跑（${slot}），任务 #${r.task_id}`;
+  if (r.task_id) pollOpsTask(r.task_id);
+}
+
+async function runOpsSyncModels() {
+  const btn = $('#ops-sync-models-btn');
+  const d = await doWrite(
+    btn,
+    '/api/write/ops/sync-models',
+    { include_expired: true, max_count: 10, run_gc: true },
+    { confirmId: 'ops-gc-confirm', hintId: 'ops-gc-hint' }
+  );
+  if (!d) return;
+  const r = d.result || {};
+  $('#ops-gc-hint').textContent = r.already_running
+    ? `已有任务运行中（${r.title || r.task_id}），正在跟踪进度…`
+    : `已启动模型增量补训任务 #${r.task_id}`;
+  if (r.task_id) pollOpsTask(r.task_id);
+}
+
 async function loadSettings() {
   const [d] = await Promise.all([
     api('/api/settings'),
@@ -279,7 +385,17 @@ $('#a-add').addEventListener('click', addAlert);
 $('#p-submit').addEventListener('click', () => submitPaper(false));
 $('#p-reset').addEventListener('click', () => submitPaper(true));
 if ($('#ops-gc-btn')) $('#ops-gc-btn').addEventListener('click', runOpsGc);
+if ($('#ops-test-notify-btn')) $('#ops-test-notify-btn').addEventListener('click', runOpsTestNotify);
+if ($('#ops-backfill-btn')) $('#ops-backfill-btn').addEventListener('click', runOpsBackfill);
+if ($('#ops-sync-models-btn')) $('#ops-sync-models-btn').addEventListener('click', runOpsSyncModels);
 if ($('#ops-refresh-btn')) $('#ops-refresh-btn').addEventListener('click', loadOpsHealth);
+if ($('#ops-log-close')) $('#ops-log-close').addEventListener('click', () => $('#ops-log-viewer').classList.add('hidden'));
+if ($('#ops-logs')) {
+  $('#ops-logs').addEventListener('click', e => {
+    const btn = e.target && e.target.closest && e.target.closest('button[data-log-file]');
+    if (btn) openOpsLog(btn.dataset.logFile);
+  });
+}
 $('#alert-list').querySelector('tbody').addEventListener('click', e => {
   const btn = e.target.closest('button[data-op]');
   if (btn) rowAction(btn);

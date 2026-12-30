@@ -464,3 +464,36 @@ body.density-compact .form-grid { gap: 8px; margin-bottom: 10px; }
 .ref-prices b { color: var(--fg); font-weight: 600;
   font-variant-numeric: tabular-nums; }
 .ref-prices .ref-stop, .ref-prices .ref-stop b { color: var(--warn); }
+
+/* 交互式离线 SVG 图表（charts.js） */
+.st-chart-wrap { width: 100%; }
+.st-chart-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 8px; margin-bottom: 6px; font-size: 12px; }
+.st-chart-title { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.st-ma-legend { display: inline-flex; align-items: center; gap: 8px; color: var(--dim); font-size: 11px; }
+.st-ma-legend i, .st-legend-item i, .st-dot { display: inline-block; width: 8px; height: 8px;
+  border-radius: 2px; margin-right: 4px; vertical-align: middle; }
+.st-chart-zoom { display: inline-flex; gap: 4px; }
+.st-zoom-btn { padding: 3px 8px; font-size: 11px; }
+.st-zoom-btn.active { border-color: var(--accent, #4f8ef7); color: var(--accent, #4f8ef7); font-weight: 600; }
+.st-chart-stage { position: relative; width: 100%; }
+.st-chart-svg { display: block; width: 100%; user-select: none; }
+.st-chart-tip { position: absolute; z-index: 20; pointer-events: none; min-width: 190px;
+  padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--surface, #161b22); color: var(--fg); font-size: 12px; line-height: 1.55;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28); }
+.st-tip-date { font-weight: 600; margin-bottom: 2px; color: var(--dim); }
+.st-legend { display: flex; flex-wrap: wrap; gap: 6px 10px; margin-bottom: 6px; }
+.st-legend-item { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px;
+  border-radius: 6px; border: 1px solid var(--line); background: var(--surface-2);
+  color: var(--fg); font-size: 12px; cursor: pointer; }
+.st-legend-item.off { opacity: 0.42; text-decoration: line-through; }
+
+/* 运维日志尾部查看器 & 风险标签 */
+.ops-log-viewer { margin-top: 10px; }
+.ops-log-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.ops-log-pre { max-height: 320px; overflow: auto; margin: 0; padding: 10px 12px;
+  border-radius: 6px; background: rgba(0, 0, 0, 0.22); border: 1px solid var(--line);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px; line-height: 1.5; white-space: pre-wrap; word-break: break-all; }
+.tag.warn { background: rgba(245, 166, 35, 0.16); color: #f5a623; border-color: rgba(245, 166, 35, 0.35); }
