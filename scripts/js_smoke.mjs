@@ -1486,6 +1486,10 @@ await new Promise((r) => setTimeout(r, 40));
 if (!document.getElementById("ps-compare-result").innerHTML.includes("大盘 MA20")) {
   throw new Error("5/5 策略一键多方案对比未渲染方案表");
 }
+const cmpHtml = document.getElementById("ps-compare-chart").innerHTML;
+if (cmpHtml.indexOf(">初始<") > cmpHtml.indexOf(">2026-12-25<")) {
+  throw new Error("多方案对比图基准点「初始」必须排在最左侧而非末尾");
+}
 if (!document.getElementById("ps-reconcile-cards").innerHTML.includes("50.0%")) {
   throw new Error("实盘 vs 模拟盘偏差复盘卡片未渲染捕获率");
 }

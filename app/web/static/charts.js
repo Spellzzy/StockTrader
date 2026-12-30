@@ -291,10 +291,14 @@
     const isPct = opts.unit === '%' || opts.valueField === 'return_pct';
     const suffix = isPct ? '%' : (opts.unit || '');
 
-    // 统一日期轴
+    // 统一日期轴：把「初始」基准点固定排在最左侧，避免 Unicode 排序把它放到末尾
     const dateSet = new Set();
     series.forEach(s => s.points.forEach((p, idx) => dateSet.add(p.date || `#${idx}`)));
-    const dates = Array.from(dateSet).sort();
+    const dates = Array.from(dateSet).sort((a, b) => {
+      if (a === '初始') return -1;
+      if (b === '初始') return 1;
+      return a.localeCompare(b);
+    });
 
     function draw() {
       const active = series.filter(s => s.visible);
