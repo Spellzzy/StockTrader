@@ -218,16 +218,38 @@ class MarketScanService:
             logger.info(f"跳过创业板 {gem_excluded} 只")
 
         batch_size = max(1, int(self.cfg.get("batch_size", 50)))
+        max_retries = max(0, int(self.cfg.get("batch_retries", 2)))
+        retry_delay = max(0.0, float(self.cfg.get("retry_delay_seconds", 1.0)))
         rows: list[dict] = []
+        failed_batches = 0
+        retried_batches = 0
 
         for i in range(0, len(codes), batch_size):
             if cancel_event is not None and cancel_event.is_set():
                 raise ScanCancelled("预筛阶段被取消")
             batch = codes[i:i + batch_size]
-            try:
-                data = self.client.quote(*batch) or {}
-            except Exception as e:
-                logger.warning(f"预筛行情批次失败 {i}: {e}")
+            data = {}
+            succeeded = False
+            for attempt in range(max_retries + 1):
+                if cancel_event is not None and cancel_event.is_set():
+                    raise ScanCancelled("预筛阶段被取消")
+                try:
+                    data = self.client.quote(*batch) or {}
+                    succeeded = True
+                    break
+                except Exception as e:
+                    if attempt < max_retries:
+                        retried_batches += 1
+                        wait = retry_delay * (attempt + 1)
+                        logger.warning(
+                            f"预筛行情批次失败 {i}（第 {attempt + 1} 次重试，{wait:.1f}s 后重试）: {e}"
+                        )
+                        if wait > 0:
+                            time.sleep(wait)
+                    else:
+                        failed_batches += 1
+                        logger.warning(f"预筛行情批次失败 {i}（已重试 {max_retries} 次放弃）: {e}")
+            if not succeeded:
                 data = {}
             for code in batch:
                 q = data.get(code)
@@ -251,6 +273,8 @@ class MarketScanService:
             "gem_excluded": gem_excluded,
             "quoted_pass": len(rows),
             "candidates": len(candidates),
+            "failed_batches": failed_batches,
+            "retried_batches": retried_batches,
         }
 
     # ==================== 落库与读取 ====================

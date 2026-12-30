@@ -609,7 +609,7 @@ class SmartDigestService:
                 f"（{picks.get('duration_seconds', 0)}s）\n"
             )
             if picks.get("hits"):
-                for i, h in enumerate(picks["hits"][:10], 1):
+                for h in picks["hits"][:10]:
                     reasons = "、".join(str(r[0]) for r in (h.get("matched") or [])[:3])
                     lines.append(
                         f"- **{h.get('name', '')}** ({h['code']}) — "

@@ -39,6 +39,7 @@ LOG_GROUPS = (
     ("strategy_alert", "9:00 策略提醒", "strategy_alert_*.log"),
     ("digest", "智能日报", "digest_*.log"),
     ("daily_pick", "每日全 A Top5", "daily_pick_*.log"),
+    ("model_sync", "模型周度补训", "model_sync_*.log"),
     ("main", "主程序日志", "stock-ai.log"),
 )
 
@@ -203,6 +204,28 @@ def collect_recent_logs(log_dir: Optional[Path] = None) -> list[dict]:
             "last_error": errors[-1][:180] if errors else "",
         })
     return items
+
+
+def read_log_tail(name: str, lines: int = 120, log_dir: Optional[Path] = None) -> dict:
+    """安全读取 logs/ 目录下单个日志文件的末尾 N 行（防路径穿越）"""
+    if not name or Path(name).name != name or name.startswith(".") or Path(name).suffix != ".log":
+        raise ValueError("非法日志文件名")
+    root = Path(log_dir) if log_dir is not None else (PROJECT_ROOT / "logs")
+    path = root / name
+    if not path.is_file():
+        raise FileNotFoundError(f"日志文件不存在: {name}")
+    limit = max(10, min(1000, int(lines or 120)))
+    all_lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    tail = all_lines[-limit:]
+    st = path.stat()
+    return {
+        "name": path.name,
+        "total_lines": len(all_lines),
+        "shown_lines": len(tail),
+        "size": st.st_size,
+        "updated_at": datetime.fromtimestamp(st.st_mtime).isoformat(timespec="seconds"),
+        "content": "\n".join(tail),
+    }
 
 
 def collect_ops_health(

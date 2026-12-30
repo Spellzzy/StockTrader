@@ -187,3 +187,133 @@ async def write_gc(req: GcWrite) -> dict:
         )
 
     return await run_write(req, "gc", execute)
+
+
+@router.get("/api/ops/logs/{name}")
+async def ops_log_content(name: str, lines: int = 120) -> dict:
+    """只读查看 logs/ 下单个日志末尾内容"""
+    from app.services.ops_service import read_log_tail
+
+    try:
+        return ok(await run_in_threadpool(read_log_tail, name, lines))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@router.get("/api/ops/task/status")
+async def ops_task_status(task_id: str = "") -> dict:
+    from app.web.ops_tasks import OPS_TASKS
+
+    task = OPS_TASKS.get(task_id) if task_id else OPS_TASKS.current()
+    return ok({"task": task})
+
+
+class TestNotifyWrite(WriteBase):
+    message: str = "Stock Trader AI 运维测试推送"
+
+
+@router.post("/api/write/ops/test-notify")
+async def ops_test_notify(req: TestNotifyWrite) -> dict:
+    """发送一条测试推送以验证渠道连通性（confirm + 幂等）"""
+    from app.services.notification import NotificationLevel, NotificationManager
+
+    def execute():
+        mgr = NotificationManager()
+        if not mgr.is_enabled:
+            raise ValueError("当前未启用任何推送渠道，请先在 config.yaml / .env 配置")
+        results = mgr.notify(
+            title="🔔 Stock Trader AI 推送连通测试",
+            content=req.message or "测试消息：推送渠道工作正常。",
+            level=NotificationLevel.INFO,
+        )
+        return {
+            "channels": [
+                {"channel": name, "ok": ok_flag, "error": err}
+                for name, ok_flag, err in (results or [])
+            ]
+        }
+
+    return await run_write(req, "ops-test-notify", execute)
+
+
+class DailyPickBackfillWrite(WriteBase):
+    slot: str = "pm"
+    review_only: bool = False
+    force: bool = False
+
+
+@router.post("/api/write/ops/run-daily-pick")
+async def ops_run_daily_pick(req: DailyPickBackfillWrite) -> dict:
+    """后台手动补跑一次每日 Top5 摘选/复盘（confirm + 幂等）"""
+    from app.services.daily_pick_service import DailyPickService, normalize_slot
+    from app.web.ops_tasks import OPS_TASKS
+
+    slot = normalize_slot(req.slot)
+
+    def execute():
+        def runner(task):
+            svc = DailyPickService(slot=slot)
+            task.progress = 15
+            task.message = "正在复盘历史待定稿记录…"
+            reviews = svc.review_pending(force=req.force)
+            pick = {}
+            if not req.review_only:
+                task.progress = 40
+                task.message = f"正在补跑全 A 摘选（{slot}）…"
+                pick = svc.pick(force=req.force, slot=slot)
+            task.message = (
+                f"补跑完成：复盘 {len(reviews)} 期"
+                + (f"，摘选 Top {len(pick.get('picks') or [])}" if pick else "")
+            )
+            return {
+                "slot": slot,
+                "reviewed_count": len(reviews),
+                "pick_date": pick.get("pick_date", ""),
+                "hit_count": pick.get("hit_count", 0),
+                "top_count": len(pick.get("picks") or []),
+            }
+
+        return OPS_TASKS.start("daily_pick", f"补跑每日摘选({slot})", runner)
+
+    return await run_write(req, "ops-daily-pick", execute)
+
+
+class ModelSyncWrite(WriteBase):
+    include_expired: bool = True
+    max_count: int = 10
+    run_gc: bool = True
+
+
+@router.post("/api/write/ops/sync-models")
+async def ops_sync_models(req: ModelSyncWrite) -> dict:
+    """后台增量补训缺失/超期的自选与持仓模型（confirm + 幂等）"""
+    from app.services.model_sync_service import ModelSyncService
+    from app.web.ops_tasks import OPS_TASKS
+
+    def execute():
+        def runner(task):
+            def on_progress(done: int, total: int, msg: str):
+                task.progress = min(95, round(done / max(1, total) * 95))
+                task.message = msg
+
+            res = ModelSyncService().sync(
+                apply=True,
+                include_expired=req.include_expired,
+                max_count=max(0, req.max_count),
+                run_gc=req.run_gc,
+                progress_cb=on_progress,
+            )
+            task.message = (
+                f"补训完成：成功 {len(res['trained'])} 只，失败 {len(res['failed'])} 只"
+            )
+            return {
+                "trained": res["trained"],
+                "failed": res["failed"],
+                "gc": res["gc"],
+            }
+
+        return OPS_TASKS.start("model_sync", "增量补训模型", runner)
+
+    return await run_write(req, "ops-sync-models", execute)

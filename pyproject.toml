@@ -27,9 +27,11 @@ exclude_lines = [
 [tool.ruff]
 line-length = 120
 target-version = "py310"
-extend-exclude = ["data", "build", "dist", ".venv", "logs"]
+extend-exclude = ["data", "build", "dist", ".venv", "logs", "migrations"]
 
 [tool.ruff.lint]
-# 起始规则集：只拦真实缺陷（未定义名称、未使用导入/变量）。
-# 随着重构推进再逐步放开 E/I/UP 等规则。
-select = ["F", "E9"]
+# 收紧静态检查：拦真实缺陷（F/E9）、空白规范（W）、冗余推导/构造（C4）和常见陷阱（B）
+select = ["F", "E9", "W", "C4", "B"]
+# B008: Typer/FastAPI 习惯在默认参数使用 typer.Option()/Query()
+# B904/B905: 允许常规 except raise 与 zip() 写法，避免无意义噪音
+ignore = ["B008", "B904", "B905"]

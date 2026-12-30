@@ -95,3 +95,45 @@ def register_gc_commands(app: typer.Typer):
 
         if hints:
             console.print(Panel("\n".join(hints), title="巡检建议", border_style="cyan"))
+
+    @app.command("model-sync", help="巡检并增量补训自选/持仓缺失与超期的 ML 模型（默认仅预览）")
+    def model_sync(
+        apply: bool = typer.Option(False, "--apply", help="实际执行训练（默认只预览队列）"),
+        missing_only: bool = typer.Option(False, "--missing-only", help="只补缺失模型，不重训超期模型"),
+        max_count: int = typer.Option(0, "--max-count", help="单次最多训练只数（0=不限）"),
+        no_gc: bool = typer.Option(False, "--no-gc", help="训练完成后不自动清理旧版模型"),
+        as_json: bool = typer.Option(False, "--json", help="输出 JSON"),
+    ):
+        from app.db.database import init_db
+        from app.services.model_sync_service import ModelSyncService
+
+        init_db()
+        res = ModelSyncService().sync(
+            apply=apply,
+            include_expired=not missing_only,
+            max_count=max_count,
+            run_gc=not no_gc,
+        )
+
+        if as_json:
+            typer.echo(json.dumps(res, ensure_ascii=False, indent=2))
+            return
+
+        mode = "[green]已执行补训[/green]" if not res["dry_run"] else "[yellow]预览模式[/yellow]"
+        lines = [
+            f"活跃非指数标的：[bold]{res['active_count']}[/bold] 只"
+            f"（缺失 {len(res['missing'])} · 超期 {len(res['expired'])} · 有效 {len(res['up_to_date'])}）",
+            f"本次待处理队列（{len(res['queue'])} 只）：{escape(' '.join(res['queue'][:12]) or '无')}",
+        ]
+        if not res["dry_run"]:
+            lines.append(
+                f"结果：成功 [green]{len(res['trained'])}[/green] 只 · 失败 [red]{len(res['failed'])}[/red] 只"
+            )
+            if res.get("gc"):
+                gc_info = res["gc"]
+                lines.append(
+                    f"自动清理：{gc_info['deleted_files']} 个旧文件（{_fmt_size(gc_info['deleted_bytes'])}）"
+                )
+        elif res["queue"]:
+            lines.append("确认开始补训请运行：[cyan]stock-ai model-sync --apply[/cyan]")
+        console.print(Panel("\n".join(lines), title=f"🧠 AI 模型巡检 · {mode}", border_style="cyan"))

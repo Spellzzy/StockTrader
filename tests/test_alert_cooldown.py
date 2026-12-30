@@ -13,7 +13,7 @@ NOW = datetime(2024, 1, 1, 12, 0, 0)
 
 
 def _alert(**kwargs) -> Alert:
-    defaults = dict(stock_code="sh600519", condition_type="price_above", is_active=True)
+    defaults = {"stock_code": "sh600519", "condition_type": "price_above", "is_active": True}
     defaults.update(kwargs)
     return Alert(**defaults)
 

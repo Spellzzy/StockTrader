@@ -42,15 +42,15 @@ def _service(db_session, cfg=None, broker=None):
 
 
 def _order(**kwargs) -> Order:
-    defaults = dict(
-        client_order_id="oid-test",
-        code="sh600519",
-        side=OrderSide.BUY,
-        price=10.0,
-        quantity=100,
-        strategy="test",
-        bar_date="20261104",
-    )
+    defaults = {
+        "client_order_id": "oid-test",
+        "code": "sh600519",
+        "side": OrderSide.BUY,
+        "price": 10.0,
+        "quantity": 100,
+        "strategy": "test",
+        "bar_date": "20261104",
+    }
     defaults.update(kwargs)
     return Order(**defaults)
 
@@ -79,7 +79,7 @@ def test_client_order_id_is_stable_across_calls():
 
 def test_validate_shape_enforces_lot_and_price():
     _order().validate_shape()
-    for bad in (dict(quantity=150), dict(price=0), dict(side="hold")):
+    for bad in ({"quantity": 150}, {"price": 0}, {"side": "hold"}):
         with pytest.raises((OrderValidationError, ValueError)):
             _order(**bad).validate_shape()
 

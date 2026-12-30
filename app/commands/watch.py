@@ -29,7 +29,7 @@ def _fmt_delta(val: float, suffix: str = "", precision: int = 2) -> str:
 
 def _fmt_vol_delta(cur_incr: float, prev_incr: float) -> str:
     """格式化成交量增量变化（本轮增量 vs 上轮增量，反映成交速率加速/减速）
-    
+
     cur_incr: 本轮成交增量（本轮累计 - 上轮累计）
     prev_incr: 上轮成交增量（上轮累计 - 上上轮累计），0 表示无上轮增量记录
     """
