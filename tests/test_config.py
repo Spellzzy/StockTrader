@@ -89,3 +89,21 @@ def test_default_llm_model_matches_template():
 def test_default_backtest_fill_mode_is_next_open():
     """默认必须是无前视偏差的次日开盘成交"""
     assert config_mod.DEFAULT_CONFIG["backtest"]["fill_mode"] == "next_open"
+
+
+def test_data_dir_anchors_to_project_root_independent_of_cwd(monkeypatch, tmp_path):
+    """data_dir 必须锚定 PROJECT_ROOT，不随当前工作目录漂移"""
+    elsewhere = tmp_path / "other_cwd"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+
+    cfg = config_mod.load_config()
+    assert os.path.isabs(cfg["data_dir"])
+    assert config_mod.get_data_dir() == (config_mod.PROJECT_ROOT / "data").resolve()
+
+    from app.services.paper_broker import PaperBroker
+    from app.services.pick_strategy_service import PickStrategyService
+
+    expected_dir = (config_mod.PROJECT_ROOT / "data").resolve()
+    assert PaperBroker().data_path.parent == expected_dir
+    assert PickStrategyService().state_path.parent == expected_dir
