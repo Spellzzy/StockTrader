@@ -83,12 +83,12 @@ stock-ai doctor
 
 ## 🖥 Web 界面有什么
 
-13 个页面，按侧栏分组：
+14 个页面，按侧栏分组：
 
 - **看盘**：总览（账户卡片 + 持仓 + 今日日报 + 下一步建议）、行情（自选实时行情、个股详情抽屉）、统计
-- **分析**：回测、策略实验室（在线自定义策略编辑器 + 买卖信号图）、市场摘选、AI 预测
+- **分析**：回测、策略实验室（在线自定义策略编辑器 + 买卖信号图）、市场摘选、5/5 策略（今日 9:00 操作台 + 模拟盘跟踪曲线 + 回测对照）、AI 预测
 - **交易**：交易持仓、录入交易、预警、模拟盘
-- **系统**：设置、报告
+- **系统**：设置（含定时任务健康 / 近期日志 / 一键安全清理）、报告
 
 通用能力：`Ctrl+K` 命令面板、`?` 快捷键帮助、自动刷新、表格排序/筛选/导出、`#stock=代码` 深链、慢任务缓存与取消、写操作二次确认与幂等键、密钥脱敏。
 
@@ -144,9 +144,9 @@ stock-ai doctor
 | 自选 / 行情 | `star` `unstar` `stars` `search` `quote` `kline` `finance` `profile` `fund` `news` `chip` |
 | 统计 / 图表 | `summary` `monthly` `ranking` `drawdown` `chart-pnl` `chart-kline` `chart-strategy` `chart-portfolio` |
 | 日报 / 推送 | `digest` `digest-preview` `digest-push` `notify-test` `notify-list` |
-| 报告 / 入口 | `report` `web` `dashboard` `commands` `doctor` `init` |
+| 报告 / 入口 | `report` `web` `dashboard` `commands` `doctor` `gc` `init` |
 | AI / 策略 | `predict` `analyze` `train-ai` `scan` `target-high` `bt` `bt-pf` `bt-compare` `signal-report` `optimize` |
-| 选股 / 摘选 | `screen` `sn-pool-build` `scan-market` `scan-history` |
+| 选股 / 摘选 | `screen` `sn-pool-build` `scan-market` `scan-history` `pick-history` `pick-bt` `pick-track` `pick-alert` |
 | 预警 / 看盘 | `alert-add` `alert-list` `alert-check` `watch` |
 
 常用缩写：`b`/`s`/`t`/`w`/`ss`/`sa`/`q`/`k`/`sm`/`p`/`a`/`bt`/`sn`/`dg`/`rp`/`cmd`。
@@ -201,6 +201,7 @@ node scripts/js_smoke.mjs        # 前端冒烟（需 Node.js）
 
 ## 📝 更新记录
 
+- **2026-12（v0.3.0）**：5/5 全命中 T+1/T+2 策略工作台与 9:00 操作台接入 Web UI 与 CLI（`pick-bt` / `pick-track` / `pick-alert`）；设置页新增定时任务/日志/存储健康面板与 `stock-ai gc`；`app/web/api.py` 拆为模块化路由；SQLite 启用 WAL + 短会话管理；补齐 2027 休市表与通知渠道错误透传重试；预测融合接入 Transformer。
 - **2026-11**：新增环境自检 `doctor` 与 Web 总览「下一步建议」；README 改为 5 分钟上手闭环并统一扁平命令语法。
 - **2026-11**：策略实验室支持在线自定义策略编辑器、`strategies/` 自动注册与买卖信号图；智能日报加入买入 / 卖出 / 低价 / 止损参考价；总览展示最新结构化日报摘要。
 - **2026-10（v0.2.0）**：修正回测前视偏差与模型数据泄漏，新增模拟盘、组合回测、可视化报告与测试体系。
