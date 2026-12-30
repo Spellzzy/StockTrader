@@ -147,7 +147,7 @@ if (!globalThis.Event) {
 let asyncFailures = 0;
 process.on("unhandledRejection", () => { asyncFailures += 1; });
 
-const names = ["app.js", "ux.js", "p1.js", "p2.js", "detail.js", "scan.js"];
+const names = ["app.js", "ux.js", "p1.js", "p2.js", "detail.js", "scan.js", "pick_strategy.js"];
 const combined = names
   .map((name) => readFileSync(join(root, "app/web/static", name), "utf-8"))
   .join("\n;\n");
@@ -1333,9 +1333,99 @@ assertNoDigestSideChannel("日报失败路径");
 globalThis.fetch = origFetch;
 console.log("  总览今日日报选取、Top 5 证据行与完整日报跳转断言 OK");
 
+/* 5/5 策略工作台：摘要、9:00 操作清单渲染 + 一键预填录入交易 */
+const psFetchOrig = globalThis.fetch;
+const psBuyTable = document.getElementById("ps-buy-table");
+const psBuyTbody = makeElement("ps-buy-table::tbody");
+psBuyTable.querySelector = (sel) => (sel === "tbody" ? psBuyTbody : makeElement("ps-buy-table::" + sel));
+const opsTasksTable = document.getElementById("ops-tasks");
+const opsTasksTbody = makeElement("ops-tasks::tbody");
+opsTasksTable.querySelector = (sel) => (sel === "tbody" ? opsTasksTbody : makeElement("ops-tasks::" + sel));
+
+globalThis.fetch = async (url) => {
+  const u = String(url);
+  if (u.startsWith("/api/pick-strategy/summary")) {
+    return { ok: true, json: async () => ({ ok: true, data: {
+      state_exists: true, updated_at: "2026-12-30T15:40:00", registered_count: 14,
+      config: { slot: "pm", max_gap_pct: 3.0 },
+      metrics: {
+        initial_cash: 100000, final_equity: 108615.72, total_return_pct: 8.62,
+        max_drawdown_pct: -2.1, win_rate: 64.5, win_count: 20, trade_count: 31,
+        profit_loss_ratio: 1.42, avg_profit_pct: 3.1, avg_loss_pct: -2.18,
+      },
+      pending: [{ pick_date: "2026-12-30", entry_date: "2026-12-31", exit_date: "2027-01-04",
+        picks: [{ code: "sh600519", name: "贵州茅台" }] }],
+      equity: [{ equity: 103000 }, { equity: 108615.72 }],
+      trades: [{ pick_date: "2026-12-22", code: "sh600519", name: "贵州茅台",
+        signal_close: 10.0, entry_open: 10.1, exit_open: 10.5, gap_pct: 1.0,
+        shares: 1000, return_pct: 3.8, pnl: 380 }],
+    } }) };
+  }
+  if (u.startsWith("/api/pick-strategy/alert")) {
+    return { ok: true, json: async () => ({ ok: true, data: {
+      date: "2026-12-30", is_trading_day: true, capital: 100000,
+      buy_signal_date: "2026-12-29", sell_entry_date: "2026-12-29",
+      buy: [{ code: "sh600519", name: "贵州茅台", signal_close: 10.0, buy_limit: 10.3, ref_shares: 9700 }],
+      sell: [{ code: "sz000001", name: "平安银行", entry_open: 11.0, prev_close: 11.2, sell_hint: 10.08 }],
+      notes: [],
+    } }) };
+  }
+  if (u.startsWith("/api/ops/health")) {
+    return { ok: true, json: async () => ({ ok: true, data: {
+      generated_at: "2026-12-30T19:00:00",
+      tasks: { supported: true, tasks: [{ name: "StockAI_PM", label: "14:30 尾盘智能日报",
+        exists: true, status: "ok", result_text: "正常 (0)", hidden: true,
+        last_run: "2026-12-30 14:30:01", next_run: "2026-12-31 14:30:00" }] },
+      logs: [{ label: "智能日报", file: "digest_20261230.log", updated_at: "2026-12-30T14:31:00",
+        errors: 0, warnings: 1, last_line: "智能日报任务完成", last_error: "" }],
+      storage: { total_files: 3, total_bytes: 2048, web_writes_rows: 1,
+        categories: { models: { count: 1, bytes: 1024 } },
+        missing_watched_models: ["sh600343"], expired_active_models: [] },
+    } }) };
+  }
+  if (u.startsWith("/api/settings")) {
+    return { ok: true, json: async () => ({ ok: true, data: { rows: [], note: "只读" } }) };
+  }
+  return psFetchOrig(url);
+};
+document.getElementById("ps-refresh").dispatchEvent({ type: "click" });
+await new Promise((r) => setTimeout(r, 40));
+if (!document.getElementById("ps-cards").innerHTML.includes("108,615.72")) {
+  throw new Error("5/5 策略卡片未渲染最新权益");
+}
+if (!document.getElementById("ps-equity-chart").innerHTML.includes("<svg")) {
+  throw new Error("5/5 策略权益曲线未渲染 SVG");
+}
+if (!psBuyTbody.innerHTML.includes("sh600519")) {
+  throw new Error("今日买入清单未渲染 sh600519");
+}
+psBuyTable.dispatchEvent({
+  type: "click",
+  stopPropagation() {},
+  target: {
+    closest: (sel) => sel === "button[data-prefill]" ? {
+      dataset: { prefill: "buy", code: "sh600519", name: "贵州茅台", price: "10.3", qty: "9700" },
+    } : null,
+  },
+});
+if (document.getElementById("w-code").value !== "sh600519" ||
+    document.getElementById("w-qty").value !== "9700") {
+  throw new Error("5/5 策略一键预填录入交易失败");
+}
+document.getElementById("ops-refresh-btn").dispatchEvent({ type: "click" });
+await new Promise((r) => setTimeout(r, 40));
+if (!opsTasksTbody.innerHTML.includes("无黑框")) {
+  throw new Error("设置页未渲染定时任务无黑框状态");
+}
+if (!document.getElementById("ops-storage-hints").textContent.includes("sh600343")) {
+  throw new Error("设置页未渲染自选缺模型提示");
+}
+globalThis.fetch = psFetchOrig;
+console.log("  5/5 策略工作台与运维健康面板断言 OK");
+
 await new Promise((r) => setTimeout(r, 120));
 if (asyncFailures > 0) {
   console.error(`发现 ${asyncFailures} 个未处理的异步错误`);
   process.exit(1);
 }
-console.log("JS 冒烟测试通过：六个脚本顶层与关键交互行为均正常");
+console.log("JS 冒烟测试通过：七个脚本顶层与关键交互行为均正常");

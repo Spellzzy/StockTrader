@@ -1178,6 +1178,11 @@ from app.commands.gc import register_gc_commands
 
 register_gc_commands(app)
 
+# ==================== 5/5 摘选策略（从 commands/pick_strategy.py 加载）====================
+from app.commands.pick_strategy import register_pick_strategy_commands
+
+register_pick_strategy_commands(app)
+
 
 if __name__ == "__main__":
     app()

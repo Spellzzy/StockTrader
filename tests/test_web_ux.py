@@ -191,7 +191,7 @@ def test_cache_policy_and_training_invalidation():
 
 NAV_GROUPS = {
     "daily": ["overview", "market", "analysis"],
-    "analysis": ["backtest", "lab", "scan", "predict"],
+    "analysis": ["backtest", "lab", "scan", "strategy", "predict"],
     "trade": ["trades", "write", "alerts", "paper"],
     "system": ["settings", "reports"],
 }
@@ -253,6 +253,7 @@ TAB_ICONS = {
     "backtest": ("icon-backtest", "回测"),
     "lab": ("icon-lab", "策略实验室"),
     "scan": ("icon-scan", "市场摘选"),
+    "strategy": ("icon-strategy", "5/5 策略"),
     "predict": ("icon-predict", "AI 预测"),
     "trades": ("icon-trades", "交易持仓"),
     "write": ("icon-write", "录入交易"),

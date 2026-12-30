@@ -22,6 +22,7 @@ env/
 data/stock_trader.db
 data/stock_trader.db-journal
 data/stock_trader.db-wal
+data/stock_trader.db-shm
 
 # 模拟盘账户（本地数据）
 data/paper_account.json

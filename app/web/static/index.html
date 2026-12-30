@@ -16,6 +16,7 @@
     <symbol id="icon-backtest" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4.5V9h4.5"/><path d="M12 8.5V13l3 2"/></g></symbol>
     <symbol id="icon-lab" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6"/><path d="M10 3v5.5L5.2 19.2A2 2 0 0 0 7 22h10a2 2 0 0 0 1.8-2.8L14 8.5V3"/><path d="M8.2 14.5h7.6"/></g></symbol>
     <symbol id="icon-scan" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.25"/><path d="m16 16 4.5 4.5"/></g></symbol>
+    <symbol id="icon-strategy" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4.2"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/></g></symbol>
     <symbol id="icon-predict" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5 13.6 8 18.2 9.5 13.6 11 12 15.5 10.4 11 5.8 9.5 10.4 8 12 3.5z"/><path d="m18 14.5.7 1.8 1.8.7-1.8.7L18 19.5l-.7-1.8-1.8-.7 1.8-.7.7-1.8z"/></g></symbol>
     <symbol id="icon-trade" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h13"/><path d="m14 5 3 3-3 3"/><path d="M20 16H7"/><path d="m10 13-3 3 3 3"/></g></symbol>
     <symbol id="icon-trades" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="7.5" width="17" height="12" rx="2"/><path d="M8.5 7.5V5.8A1.8 1.8 0 0 1 10.3 4h3.4a1.8 1.8 0 0 1 1.8 1.8v1.7"/><path d="M3.5 13h17"/></g></symbol>
@@ -92,6 +93,9 @@
           </button>
           <button type="button" class="tab" data-tab="scan" title="市场摘选">
             <span class="tab-icon" aria-hidden="true"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-scan"></use></svg></span><span class="tab-label">市场摘选</span>
+          </button>
+          <button type="button" class="tab" data-tab="strategy" title="5/5 策略">
+            <span class="tab-icon" aria-hidden="true"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-strategy"></use></svg></span><span class="tab-label">5/5 策略</span>
           </button>
           <button type="button" class="tab" data-tab="predict" title="AI 预测">
             <span class="tab-icon" aria-hidden="true"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-predict"></use></svg></span><span class="tab-label">AI 预测</span>
@@ -436,13 +440,101 @@
       </div>
     </section>
 
-    <!-- 设置 -->
+    <!-- 设置与运维 -->
     <section id="panel-settings" class="panel hidden">
+      <div class="section-head"><h2>定时任务健康</h2><span id="ops-health-time" class="dim"></span></div>
+      <div class="table-wrap"><table id="ops-tasks">
+        <thead><tr><th>任务</th><th>上次状态</th><th>运行模式</th><th>上次运行</th><th>下次运行</th></tr></thead>
+        <tbody></tbody></table></div>
+
+      <div class="section-head"><h2>近期日志摘要</h2><span class="dim">按日志类型读取最新一份的错误/告警数</span></div>
+      <div class="table-wrap"><table id="ops-logs">
+        <thead><tr><th>模块</th><th>最新文件</th><th>更新时间</th><th class="num">错误</th><th class="num">告警</th><th>最新摘要</th></tr></thead>
+        <tbody></tbody></table></div>
+
+      <div class="section-head"><h2>本地存储与模型巡检</h2><span class="dim">与 stock-ai gc 同源 · 默认不删报告与在用模型</span></div>
+      <div id="ops-storage-cards" class="cards small"></div>
+      <div id="ops-storage-hints" class="result-box dim"></div>
+      <div class="result-box">
+        <label class="confirm" data-gate="ops-gc-btn"><input id="ops-gc-confirm" type="checkbox"> 确认清理孤儿/旧版模型、过期 K 线缓存、30 天前日志与旧审计记录</label>
+        <div class="toolbar">
+          <button id="ops-gc-btn" class="btn primary">一键安全清理</button>
+          <button id="ops-refresh-btn" class="btn ghost">刷新运维状态</button>
+          <span id="ops-gc-hint" class="dim"></span>
+        </div>
+      </div>
+
       <div class="section-head"><h2>配置（只读）</h2><span class="dim">密钥不会显示明文，请用环境变量覆盖</span></div>
       <div class="table-wrap"><table id="settings-list">
         <thead><tr><th>配置项</th><th>当前值</th><th>环境变量</th><th>来源</th></tr></thead>
         <tbody></tbody></table></div>
       <div id="settings-note" class="result-box dim"></div>
+    </section>
+
+    <!-- 5/5 策略跟踪与 9:00 操作台 -->
+    <section id="panel-strategy" class="panel hidden">
+      <div class="section-head">
+        <h2>今日 9:00 策略操作台</h2>
+        <span id="ps-alert-meta" class="dim">5/5 全命中 · T+1 开盘买（高开 ≤ 阈值）/ T+2 开盘卖</span>
+      </div>
+      <div class="toolbar">
+        <button id="ps-refresh" class="btn ghost">刷新跟踪与清单</button>
+        <span id="ps-alert-hint" class="dim"></span>
+      </div>
+      <div class="two-col">
+        <div>
+          <div class="section-head"><h3>🟢 今日买入清单</h3><span id="ps-buy-sub" class="dim"></span></div>
+          <div class="table-wrap"><table id="ps-buy-table">
+            <thead><tr><th>代码</th><th>名称</th><th class="num">昨收</th><th class="num">买入限价</th><th class="num">参考股数</th><th>操作</th></tr></thead>
+            <tbody></tbody></table></div>
+        </div>
+        <div>
+          <div class="section-head"><h3>🔴 今日卖出清单</h3><span id="ps-sell-sub" class="dim"></span></div>
+          <div class="table-wrap"><table id="ps-sell-table">
+            <thead><tr><th>代码</th><th>名称</th><th class="num">昨买开盘</th><th class="num">昨收</th><th class="num">开盘挂单参考</th><th>操作</th></tr></thead>
+            <tbody></tbody></table></div>
+        </div>
+      </div>
+      <div id="ps-alert-notes" class="warnings"></div>
+
+      <div class="section-head"><h2>模拟盘策略跟踪</h2><span id="ps-updated" class="dim"></span></div>
+      <div id="ps-cards" class="cards"></div>
+      <div class="result-box">
+        <label class="confirm" data-gate="ps-track-btn"><input id="ps-track-confirm" type="checkbox"> 确认执行模拟盘登记与到期结算（幂等，写入 pick_strategy_account.json）</label>
+        <div class="toolbar">
+          <button id="ps-track-btn" class="btn primary">执行今日结算</button>
+          <span id="ps-track-hint" class="dim"></span>
+        </div>
+      </div>
+      <div class="result-box">
+        <h3>策略模拟盘权益曲线</h3>
+        <div id="ps-equity-chart" class="chart"><span class="dim">暂无已结算数据</span></div>
+      </div>
+
+      <div class="section-head"><h2>待结算信号</h2><span class="dim">已登记、等待 T+2 收盘定稿</span></div>
+      <div class="table-wrap"><table id="ps-pending-table">
+        <thead><tr><th>信号日</th><th>买入日</th><th>卖出日</th><th class="num">标的数</th><th>股票列表</th></tr></thead>
+        <tbody></tbody></table></div>
+
+      <div class="section-head"><h2>历史成交明细</h2><span class="dim">按时间倒序（最近 100 笔）</span></div>
+      <div class="table-wrap"><table id="ps-trades-table">
+        <thead><tr><th>信号日</th><th>代码</th><th>名称</th><th class="num">信号收</th><th class="num">买开盘</th><th class="num">卖开盘</th><th class="num">高开%</th><th class="num">股数</th><th class="num">收益%</th><th class="num">盈亏</th></tr></thead>
+        <tbody></tbody></table></div>
+
+      <div class="section-head"><h2>历史回测对照</h2><span class="dim">基于 daily_picks 全量重放，对比 5/5 限制与不同高开上限</span></div>
+      <div class="result-box" data-enter="ps-bt-run">
+        <div class="form-grid">
+          <label>信号时段<select id="ps-bt-slot"><option value="pm">收盘版 (pm 15:30)</option><option value="am">午盘版 (am 11:30)</option></select></label>
+          <label>高开上限 (%)<input id="ps-bt-gap" type="number" value="3.0" step="0.5" min="0" max="20"></label>
+          <label>初始资金<input id="ps-bt-cash" type="number" value="100000" step="10000" min="1000"></label>
+        </div>
+        <label class="toggle block"><input id="ps-bt-full" type="checkbox" checked> 仅跟踪 5/5 全命中</label>
+        <div class="toolbar">
+          <button id="ps-bt-run" class="btn primary">运行回测对照</button>
+          <span id="ps-bt-hint" class="dim"></span>
+        </div>
+      </div>
+      <div id="ps-bt-result"></div>
     </section>
 
     <!-- 市场摘选 -->
@@ -552,5 +644,6 @@
   <script src="/static/p2.js"></script>
   <script src="/static/detail.js"></script>
   <script src="/static/scan.js"></script>
+  <script src="/static/pick_strategy.js"></script>
 </body>
 </html>

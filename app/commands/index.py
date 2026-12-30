@@ -42,6 +42,7 @@ CATEGORIES = [
         ("scan-market", "全市场摘选（预筛→条件→落库）"),
         ("scan-history", "全市场摘选历史记录"),
         ("pick-history", "每日 Top5 摘选与次日表现复盘"),
+        ("pick-bt / pick-track / pick-alert", "5/5 策略回测 / 模拟盘跟踪 / 9:00 操作清单"),
     ]),
     ("预警与看盘", [
         ("al-a / al-l / al-d / al-t", "预警增删改查"),

@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 
 from app import __version__
 from app.config import get_config
-from app.web.common import _safe, ok
+from app.web.common import WriteBase, _safe, ok, run_write
 
 router = APIRouter(tags=["overview"])
 
@@ -30,7 +30,7 @@ SETTING_FIELDS = [
     ("risk.max_order_amount", "单笔风控上限", False),
     ("risk.max_daily_amount", "单日风控上限", False),
     ("notification.on_trade", "成交推送", False),
-    ("notification.pushplus.token", "PushPlus Token", True),
+    ("notification.channels.pushplus.token", "PushPlus Token", True),
 ]
 
 
@@ -138,6 +138,8 @@ async def settings() -> dict:
     rows = []
     for path, label, sensitive in SETTING_FIELDS:
         value = _get_path(cfg, path)
+        if value is None and path == "notification.channels.pushplus.token":
+            value = _get_path(cfg, "notification.pushplus.token")
         env_key = "STOCK_AI_" + "__".join(p.upper() for p in path.split("."))
         rows.append({
             "key": path,
@@ -151,3 +153,37 @@ async def settings() -> dict:
         "rows": rows,
         "note": "设置页只读。密钥请使用环境变量配置，页面不会显示明文。",
     })
+
+
+@router.get("/api/ops/health")
+async def ops_health() -> dict:
+    """运维健康快照：Windows 计划任务状态 + 近期日志摘要 + 存储巡检 + 环境自检"""
+    from app.services.ops_service import collect_ops_health
+
+    return ok(await run_in_threadpool(collect_ops_health))
+
+
+class GcWrite(WriteBase):
+    include_expired_models: bool = False
+    cache_days: int = 14
+    log_days: int = 30
+    web_writes_days: int = 30
+    report_days: int = 0
+
+
+@router.post("/api/write/gc")
+async def write_gc(req: GcWrite) -> dict:
+    """执行一次本地存储安全清理（与 stock-ai gc --apply 同源，confirm + 幂等）"""
+    from app.services.maintenance_service import MaintenanceService
+
+    def execute():
+        return MaintenanceService().run(
+            apply=True,
+            include_expired_models=req.include_expired_models,
+            cache_days=max(0, req.cache_days),
+            log_days=max(0, req.log_days),
+            web_writes_days=max(0, req.web_writes_days),
+            report_days=max(0, req.report_days),
+        )
+
+    return await run_write(req, "gc", execute)

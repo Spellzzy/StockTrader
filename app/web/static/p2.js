@@ -163,9 +163,101 @@ async function submitPaper(reset = false) {
   if (d) await loadPaper();
 }
 
-/* ---------------- 设置 ---------------- */
+/* ---------------- 设置与运维 ---------------- */
+function fmtBytes(n) {
+  const num = Number(n || 0);
+  if (num >= 1024 * 1024) return (num / (1024 * 1024)).toFixed(2) + ' MB';
+  if (num >= 1024) return (num / 1024).toFixed(1) + ' KB';
+  return num + ' B';
+}
+
+function taskStatusBadge(status, text) {
+  const clsMap = { ok: 'good', error: 'bad', running: 'good', pending: '', missing: 'bad' };
+  const c = clsMap[status] || '';
+  return `<span class="tag ${c}">${esc(text || status || '-')}</span>`;
+}
+
+async function loadOpsHealth() {
+  const timeEl = $('#ops-health-time');
+  try {
+    const h = await api('/api/ops/health');
+    if (timeEl) timeEl.textContent = '更新于 ' + String(h.generated_at || '').replace('T', ' ');
+
+    const tInfo = h.tasks || {};
+    const tasks = tInfo.tasks || [];
+    const tasksTable = $('#ops-tasks');
+    if (tasksTable) {
+      tasksTable.querySelector('tbody').innerHTML = tasks.length
+        ? tasks.map(t => `<tr>
+            <td><strong>${esc(t.label || t.name)}</strong><div class="dim">${esc(t.name)}</div></td>
+            <td>${taskStatusBadge(t.status, t.result_text)}</td>
+            <td>${t.exists ? (t.hidden ? '<span class="tag good">无黑框</span>' : '<span class="tag">可见窗口</span>') : '<span class="dim">-</span>'}</td>
+            <td>${esc(t.last_run || '-')}</td>
+            <td>${esc(t.next_run || '-')}</td>
+          </tr>`).join('')
+        : `<tr><td class="empty" colspan="5">${esc(tInfo.note || tInfo.error || '暂无已注册计划任务')}</td></tr>`;
+    }
+
+    const logs = h.logs || [];
+    const logsTable = $('#ops-logs');
+    if (logsTable) {
+      logsTable.querySelector('tbody').innerHTML = logs.length
+        ? logs.map(l => `<tr>
+            <td>${esc(l.label)}</td>
+            <td><code>${esc(l.file || '-')}</code></td>
+            <td>${esc(String(l.updated_at || '-').replace('T', ' '))}</td>
+            <td class="num ${l.errors > 0 ? 'down' : ''}">${fmt(l.errors, 0)}</td>
+            <td class="num">${fmt(l.warnings, 0)}</td>
+            <td class="dim">${esc(l.last_error || l.last_line || '无内容')}</td>
+          </tr>`).join('')
+        : '<tr><td class="empty" colspan="6">暂无日志文件</td></tr>';
+    }
+
+    const st = h.storage || {};
+    const cats = st.categories || {};
+    const cardsEl = $('#ops-storage-cards');
+    if (cardsEl) {
+      cardsEl.innerHTML = [
+        card('可释放空间', fmtBytes(st.total_bytes), st.total_files > 0 ? 'up' : 'neutral',
+          `${fmt(st.total_files, 0)} 文件 + ${fmt(st.web_writes_rows, 0)} 审计`),
+        card('孤儿/旧版模型', fmt((cats.models || {}).count, 0), 'neutral',
+          fmtBytes((cats.models || {}).bytes)),
+        card('自选缺模型', fmt((st.missing_watched_models || []).length, 0), 'neutral'),
+        card('超期在用模型', fmt((st.expired_active_models || []).length, 0), 'neutral'),
+      ].join('');
+    }
+    const hintsEl = $('#ops-storage-hints');
+    if (hintsEl) {
+      const parts = [];
+      if ((st.missing_watched_models || []).length) {
+        parts.push('自选缺模型：' + st.missing_watched_models.slice(0, 8).join(' '));
+      }
+      if ((st.expired_active_models || []).length) {
+        parts.push(`在用模型有 ${st.expired_active_models.length} 只超过有效期（建议按需重训）`);
+      }
+      if (!parts.length) parts.push('存储与模型状态健康，暂无积压异常。');
+      hintsEl.textContent = parts.join(' · ');
+    }
+  } catch (e) {
+    if (timeEl) timeEl.textContent = '运维状态加载失败：' + String(e.message || e);
+  }
+}
+
+async function runOpsGc() {
+  const btn = $('#ops-gc-btn');
+  const d = await doWrite(btn, '/api/write/gc', {}, { confirmId: 'ops-gc-confirm', hintId: 'ops-gc-hint' });
+  if (!d) return;
+  const r = d.result || {};
+  $('#ops-gc-hint').textContent =
+    `已清理 ${fmt(r.deleted_files, 0)} 个文件（释放 ${fmtBytes(r.deleted_bytes)}）与 ${fmt(r.web_writes_rows, 0)} 条审计`;
+  await loadOpsHealth();
+}
+
 async function loadSettings() {
-  const d = await api('/api/settings');
+  const [d] = await Promise.all([
+    api('/api/settings'),
+    loadOpsHealth().catch(() => null),
+  ]);
   const rows = d.rows || [];
   $('#settings-list').querySelector('tbody').innerHTML = rows.map(x => `<tr>
     <td>${esc(x.label)}<div class="dim">${esc(x.key)}</div></td>
@@ -186,6 +278,8 @@ $('#w-submit').addEventListener('click', submitTrade);
 $('#a-add').addEventListener('click', addAlert);
 $('#p-submit').addEventListener('click', () => submitPaper(false));
 $('#p-reset').addEventListener('click', () => submitPaper(true));
+if ($('#ops-gc-btn')) $('#ops-gc-btn').addEventListener('click', runOpsGc);
+if ($('#ops-refresh-btn')) $('#ops-refresh-btn').addEventListener('click', loadOpsHealth);
 $('#alert-list').querySelector('tbody').addEventListener('click', e => {
   const btn = e.target.closest('button[data-op]');
   if (btn) rowAction(btn);
