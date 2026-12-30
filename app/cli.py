@@ -1173,6 +1173,11 @@ from app.commands.doctor import register_doctor_commands
 
 register_doctor_commands(app)
 
+# ==================== 存储巡检与清理（从 commands/gc.py 加载）====================
+from app.commands.gc import register_gc_commands
+
+register_gc_commands(app)
+
 
 if __name__ == "__main__":
     app()
