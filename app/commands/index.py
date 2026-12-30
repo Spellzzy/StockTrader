@@ -43,6 +43,7 @@ CATEGORIES = [
         ("scan-history", "全市场摘选历史记录"),
         ("pick-history", "每日 Top5 摘选与次日表现复盘"),
         ("pick-bt / pick-track / pick-alert", "5/5 策略回测 / 模拟盘跟踪 / 9:00 操作清单"),
+        ("pick-reconcile / risk-check", "实盘偏差复盘 / 候选股一键排雷"),
     ]),
     ("预警与看盘", [
         ("al-a / al-l / al-d / al-t", "预警增删改查"),

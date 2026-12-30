@@ -201,8 +201,12 @@ class StrategyAlertService:
             })
             result["sell"].append(item)
 
-    def build(self, now: Optional[datetime] = None) -> dict:
-        """生成当日操作清单（默认取当前时间）"""
+    def build(self, now: Optional[datetime] = None, attach_high_forecast: bool = False) -> dict:
+        """生成当日操作清单（默认取当前时间）
+
+        Args:
+            attach_high_forecast: 是否为今日买入候选附带 HighForecastService 目标高点/止损参考
+        """
         now = now or datetime.now()
         today = now.date()
         result = {
@@ -223,7 +227,145 @@ class StrategyAlertService:
         prev2_day = self._prev_trading_day(prev_day)
         self._build_buy(prev_day.isoformat(), result)
         self._build_sell(prev2_day.isoformat(), prev_day.isoformat(), result)
+        if attach_high_forecast and result["buy"]:
+            self._attach_high_forecast(result["buy"], now=now)
         return result
+
+    def _attach_high_forecast(self, buy_items: list[dict], now: Optional[datetime] = None) -> None:
+        """为买入候选附带统计目标高点与止损参考（纯辅助，失败不阻断清单）"""
+        from app.services.high_forecast_service import HighForecastService
+
+        hf = HighForecastService(market=self.market)
+        for item in buy_items:
+            try:
+                fc = hf.forecast(item["code"], now=now)
+                targets = fc.get("targets") or []
+                t_map = {int(t.get("level") or 0): t.get("price") for t in targets}
+                item["target_p50"] = t_map.get(50)
+                item["target_p75"] = t_map.get(75)
+                item["stop_loss_ref"] = (fc.get("reference") or {}).get("stop_loss")
+            except Exception as e:
+                logger.debug(f"附带目标高点参考失败 {item.get('code')}: {e}")
+
+    def create_drafts_from_alert(
+        self,
+        alert: dict,
+        *,
+        order_service=None,
+        include_sell: bool = True,
+    ) -> dict:
+        """把 9:00 操作清单桥接为 ManualBroker 人工挂单草稿（强制 dry_run=True，严禁自动实盘下单）"""
+        from app.services.broker.manual import ManualBroker
+        from app.services.order_service import OrderService
+
+        if order_service is None:
+            order_service = OrderService(broker=ManualBroker())
+
+        bar_date = str(alert.get("date") or datetime.now().strftime("%Y-%m-%d")).replace("-", "")
+        created = 0
+        duplicated = 0
+        orders_out: list[dict] = []
+        domain_orders = []
+        draft_files: list[str] = []
+
+        for b in alert.get("buy") or []:
+            qty = int(b.get("ref_shares") or 0)
+            price = float(b.get("buy_limit") or b.get("signal_close") or 0)
+            if qty < self.lot_size or price <= 0:
+                continue
+            order, is_new = order_service.create_order(
+                code=b["code"],
+                side="buy",
+                price=round(price, 2),
+                quantity=qty,
+                strategy="pick_5of5",
+                bar_date=bar_date,
+                name=b.get("name", ""),
+                note=f"5/5策略9:00买入草稿 信号日{b.get('signal_date', '')} 限价{price:.2f}",
+            )
+            created += int(is_new)
+            duplicated += int(not is_new)
+            sub_res = None
+            if is_new or order.status.value == "created":
+                # 强制 dry_run=True，只生成人工挂单草稿，绝不触碰真实券商
+                sub_res = order_service.submit(order.client_order_id, confirmed=False, dry_run=True)
+                raw = (sub_res or {}).get("raw") or {}
+                for k in ("csv", "md", "file", "path"):
+                    if raw.get(k) and str(raw[k]) not in draft_files:
+                        draft_files.append(str(raw[k]))
+            domain_orders.append(order)
+            orders_out.append({
+                "client_order_id": order.client_order_id,
+                "side": "buy",
+                "code": order.code,
+                "name": order.name,
+                "price": order.price,
+                "quantity": order.quantity,
+                "is_new": is_new,
+                "status": (sub_res or {}).get("status", order.status.value),
+                "dry_run": True,
+            })
+
+        if include_sell:
+            for s in alert.get("sell") or []:
+                price = float(s.get("sell_hint") or s.get("prev_close") or s.get("entry_open") or 0)
+                if price <= 0:
+                    continue
+                qty = self.lot_size
+                order, is_new = order_service.create_order(
+                    code=s["code"],
+                    side="sell",
+                    price=round(price, 2),
+                    quantity=qty,
+                    strategy="pick_5of5",
+                    bar_date=bar_date,
+                    name=s.get("name", ""),
+                    note=(
+                        f"5/5策略T+2卖出草稿 信号日{s.get('signal_date', '')} "
+                        "股数为参考1手，请按实际持仓调整后人工下单"
+                    ),
+                )
+                created += int(is_new)
+                duplicated += int(not is_new)
+                sub_res = None
+                if is_new or order.status.value == "created":
+                    sub_res = order_service.submit(order.client_order_id, confirmed=False, dry_run=True)
+                    raw = (sub_res or {}).get("raw") or {}
+                    for k in ("csv", "md", "file", "path"):
+                        if raw.get(k) and str(raw[k]) not in draft_files:
+                            draft_files.append(str(raw[k]))
+                domain_orders.append(order)
+                orders_out.append({
+                    "client_order_id": order.client_order_id,
+                    "side": "sell",
+                    "code": order.code,
+                    "name": order.name,
+                    "price": order.price,
+                    "quantity": order.quantity,
+                    "is_new": is_new,
+                    "status": (sub_res or {}).get("status", order.status.value),
+                    "dry_run": True,
+                })
+
+        if domain_orders and hasattr(order_service.broker, "render_draft"):
+            try:
+                rendered = order_service.broker.render_draft(domain_orders, stamp=bar_date) or {}
+                for p in rendered.values():
+                    if p and str(p) not in draft_files:
+                        draft_files.append(str(p))
+            except Exception as e:
+                logger.warning(f"生成人工挂单草稿文件失败: {e}")
+
+        return {
+            "date": alert.get("date", ""),
+            "dry_run": True,
+            "broker": getattr(order_service.broker, "name", "manual"),
+            "created": created,
+            "duplicated": duplicated,
+            "orders": orders_out,
+            "draft_files": draft_files,
+            "note": "仅生成人工核对挂单草稿（dry_run=True），不会自动向券商发单。",
+        }
 
 
 def build_alert_message(alert: dict) -> str:
