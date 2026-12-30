@@ -382,23 +382,39 @@ class DLPredictor:
             },
         }
 
-    def predict(self, code: str, model_type: str = "lstm") -> Optional[dict]:
+    def predict(
+        self,
+        code: str,
+        model_type: str = "lstm",
+        auto_train: bool = False,
+    ) -> Optional[dict]:
         """用已训练的 DL 模型预测
+
+        Args:
+            code: 股票代码
+            model_type: lstm / transformer
+            auto_train: 缺模型时是否自动训练（默认 False，与 MLPredictor 口径一致）
 
         Returns:
             预测结果 dict
         """
         _check_torch()
         import joblib
+        from app.models.stock import normalize_stock_code
+
+        norm_code = normalize_stock_code(code)
 
         # 加载模型
-        payload = self.model_manager.load_dl_model(code, model_type)
+        payload = self.model_manager.load_dl_model(norm_code, model_type)
         if payload is None:
-            logger.warning(f"未找到 {code} 的 {model_type} 模型，将自动训练...")
-            train_result = self.train(code, model_type=model_type)
+            if not auto_train:
+                logger.debug(f"未找到 {norm_code} 的 {model_type} 模型（auto_train=False，跳过）")
+                return None
+            logger.warning(f"未找到 {norm_code} 的 {model_type} 模型，将自动训练...")
+            train_result = self.train(norm_code, model_type=model_type)
             if train_result is None:
                 return None
-            payload = self.model_manager.load_dl_model(code, model_type)
+            payload = self.model_manager.load_dl_model(norm_code, model_type)
             if payload is None:
                 return None
 
@@ -408,7 +424,7 @@ class DLPredictor:
         feature_cols = meta.get("features", [])
 
         # 加载 scaler
-        scaler_path = self.model_manager.dl_dir / f"{code}_{model_type}_scaler.joblib"
+        scaler_path = self.model_manager.dl_dir / f"{norm_code}_{model_type}_scaler.joblib"
         if not scaler_path.exists():
             logger.warning("Scaler 文件不存在，需要重新训练")
             return None

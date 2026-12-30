@@ -108,6 +108,7 @@ class PredictorService:
         code: str,
         use_dl: bool = False,
         auto_train: bool = False,
+        dl_arch: str = "auto",
     ) -> Optional[dict]:
         """综合预测（融合 ML + DL）
 
@@ -115,16 +116,29 @@ class PredictorService:
             code: 股票代码
             use_dl: 是否融合 DL 模型
             auto_train: 缺模型时是否自动训练（默认 False，避免批量扫描时隐式训练）
+            dl_arch: DL 架构，auto/both 会自动加载已训练的 lstm 与 transformer；
+                     也可显式指定 lstm 或 transformer
 
         Returns:
             {
                 "code": "sh600519",
-                "ml": { ML 预测结果 },
-                "dl": { DL 预测结果 } | None,
+                "ml_xgb": {...} | None,
+                "ml_rf": {...} | None,
+                "dl": {...} | None,
+                "dl_lstm": {...} | None,
+                "dl_transformer": {...} | None,
                 "combined": { 融合后的综合结果 },
             }
         """
+        from app.models.stock import is_index_code, normalize_stock_code
+
+        norm_code = normalize_stock_code(code)
         result = {"code": code}
+        if is_index_code(norm_code):
+            logger.debug(f"{norm_code} 为指数代码，跳过个股 AI 预测")
+            result["skipped"] = True
+            result["error"] = f"{norm_code} 为大盘指数，不参与个股 AI 模型预测"
+            return result
 
         # ML 预测 (XGBoost 优先)
         ml_xgb = self.ml.predict(code, model_type="xgb", auto_train=auto_train)
@@ -132,14 +146,34 @@ class PredictorService:
         result["ml_xgb"] = ml_xgb
         result["ml_rf"] = ml_rf
 
-        # DL 预测
-        dl_result = None
+        # DL 预测：支持 lstm / transformer / auto(两者按可用自动融合)
+        dl_lstm = None
+        dl_transformer = None
         if use_dl and self.has_dl:
-            try:
-                dl_result = self.dl.predict(code, model_type="lstm")
-            except Exception as e:
-                logger.error(f"DL 预测失败: {e}")
+            archs = (
+                ("lstm", "transformer")
+                if dl_arch in ("auto", "both")
+                else (dl_arch,)
+            )
+            for arch in archs:
+                try:
+                    pred_dl = self.dl.predict(code, model_type=arch, auto_train=auto_train)
+                except TypeError:
+                    # 兼容测试里未接收 auto_train 的自定义 stub
+                    pred_dl = self.dl.predict(code, model_type=arch)
+                except Exception as e:
+                    logger.error(f"DL({arch}) 预测失败: {e}")
+                    pred_dl = None
+                if arch == "lstm":
+                    dl_lstm = pred_dl
+                elif arch == "transformer":
+                    dl_transformer = pred_dl
+
+        dl_result = dl_lstm or dl_transformer
+        dl_extra = dl_transformer if (dl_lstm and dl_transformer) else None
         result["dl"] = dl_result
+        result["dl_lstm"] = dl_lstm
+        result["dl_transformer"] = dl_transformer
 
         if ml_xgb is None and ml_rf is None and dl_result is None:
             result["error"] = (
@@ -149,7 +183,9 @@ class PredictorService:
             return result
 
         # 融合结果
-        result["combined"] = self._combine_predictions(ml_xgb, ml_rf, dl_result)
+        result["combined"] = self._combine_predictions(
+            ml_xgb, ml_rf, dl_result, dl_extra=dl_extra
+        )
 
         return result
 
@@ -158,10 +194,11 @@ class PredictorService:
         ml_xgb: Optional[dict],
         ml_rf: Optional[dict],
         dl_result: Optional[dict],
+        dl_extra: Optional[dict] = None,
     ) -> dict:
         """融合多个模型的预测结果
 
-        权重: XGBoost 0.4 + RandomForest 0.25 + DL 0.35
+        权重: XGBoost 0.4 + RandomForest 0.25 + DL 0.35（若同时有 LSTM 与 Transformer，各占 0.175）
         如果缺少某个模型，重新分配权重。
         """
         candidates = []  # (prediction, base_weight)
@@ -170,8 +207,11 @@ class PredictorService:
             candidates.append((ml_xgb, 0.4))
         if ml_rf:
             candidates.append((ml_rf, 0.25))
-        if dl_result:
-            candidates.append((dl_result, 0.35))
+        dl_models = [m for m in (dl_result, dl_extra) if m]
+        if dl_models:
+            per_dl_weight = 0.35 / len(dl_models)
+            for m in dl_models:
+                candidates.append((m, per_dl_weight))
 
         if not candidates:
             return {"signal": "无数据", "score": 0, "confidence": 0}
@@ -369,8 +409,13 @@ class PredictorService:
         Returns:
             按综合评分排序的预测结果列表
         """
+        from app.models.stock import is_index_code, normalize_stock_code
+
         results = []
         for code in codes:
+            if is_index_code(normalize_stock_code(code)):
+                logger.debug(f"批量扫描跳过指数代码: {code}")
+                continue
             try:
                 pred = self.predict(code, use_dl=use_dl)
                 if pred and pred.get("combined"):
