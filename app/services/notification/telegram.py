@@ -25,6 +25,7 @@ class TelegramChannel(NotificationChannel):
 
     async def send(self, message: NotificationMessage) -> bool:
         """通过 Telegram Bot API 发送消息"""
+        self._clear_error()
         url = f"https://api.telegram.org/bot{self._bot_token}/sendMessage"
         payload = {
             "chat_id": self._chat_id,
@@ -35,5 +36,11 @@ class TelegramChannel(NotificationChannel):
 
         async with httpx.AsyncClient(timeout=15) as client:
             resp = await client.post(url, json=payload)
-            result = resp.json()
-            return result.get("ok", False)
+            try:
+                result = resp.json()
+            except ValueError:
+                return self._fail(f"HTTP {resp.status_code} 非 JSON 响应: {resp.text[:160]}")
+            if result.get("ok", False):
+                return True
+            desc = result.get("description") or resp.text[:160]
+            return self._fail(f"Telegram 返回失败 (code={result.get('error_code')}): {desc}")

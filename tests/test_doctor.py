@@ -73,3 +73,24 @@ def test_doctor_is_registered_and_indexed():
 
     assert "doctor" in {c.name for c in cli.app.registered_commands}
     assert any(name == "doctor" for _, items in CATEGORIES for name, _ in items)
+
+
+def test_holiday_check_warns_when_year_or_next_year_missing():
+    from datetime import date
+
+    from app.services.doctor_service import OK, WARN, _check_holidays
+
+    cfg_2026_only = {"market": {"holidays": ["2026-01-01", "2026-10-07"]}}
+    # 12 月时必须同时覆盖次年
+    res_dec = _check_holidays(cfg_2026_only, today=date(2026, 12, 30))
+    assert res_dec["status"] == WARN
+    assert "2027 年" in res_dec["message"]
+
+    # 非 12 月只校验当年
+    res_jun = _check_holidays(cfg_2026_only, today=date(2026, 6, 15))
+    assert res_jun["status"] == OK
+
+    # 补齐次年后 12 月也通过
+    cfg_both = {"market": {"holidays": ["2026-01-01", "2027-01-01"]}}
+    res_ok = _check_holidays(cfg_both, today=date(2026, 12, 30))
+    assert res_ok["status"] == OK

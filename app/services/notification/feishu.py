@@ -42,6 +42,7 @@ class FeishuChannel(NotificationChannel):
 
     async def send(self, message: NotificationMessage) -> bool:
         """通过飞书 Webhook 发送富文本消息"""
+        self._clear_error()
         timestamp, sign = self._gen_sign()
 
         payload = {
@@ -67,8 +68,15 @@ class FeishuChannel(NotificationChannel):
             payload["timestamp"] = timestamp
             payload["sign"] = sign
 
-        async with httpx.AsyncClient(timeout=10) as client:
+        async with httpx.AsyncClient(timeout=15) as client:
             resp = await client.post(self._webhook, json=payload)
-            result = resp.json()
+            try:
+                result = resp.json()
+            except ValueError:
+                return self._fail(f"HTTP {resp.status_code} 非 JSON 响应: {resp.text[:160]}")
             # 飞书返回 {"StatusCode": 0, "StatusMessage": "success"}
-            return result.get("StatusCode") == 0 or result.get("code") == 0
+            if result.get("StatusCode") == 0 or result.get("code") == 0:
+                return True
+            msg = result.get("StatusMessage") or result.get("msg") or resp.text[:160]
+            code = result.get("StatusCode", result.get("code"))
+            return self._fail(f"飞书返回失败 (code={code}): {msg}")

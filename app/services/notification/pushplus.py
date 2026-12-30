@@ -23,6 +23,7 @@ class PushPlusChannel(NotificationChannel):
 
     async def send(self, message: NotificationMessage) -> bool:
         """通过 PushPlus API 发送消息"""
+        self._clear_error()
         url = "https://www.pushplus.plus/send"
         payload = {
             "token": self._token,
@@ -31,8 +32,14 @@ class PushPlusChannel(NotificationChannel):
             "template": "markdown",
         }
 
-        async with httpx.AsyncClient(timeout=10) as client:
+        async with httpx.AsyncClient(timeout=15) as client:
             resp = await client.post(url, json=payload)
-            result = resp.json()
+            try:
+                result = resp.json()
+            except ValueError:
+                return self._fail(f"HTTP {resp.status_code} 非 JSON 响应: {resp.text[:160]}")
             # PushPlus 返回 {"code": 200, "msg": "请求成功", ...}
-            return result.get("code") == 200
+            if result.get("code") == 200:
+                return True
+            msg = result.get("msg") or result.get("data") or resp.text[:160]
+            return self._fail(f"PushPlus 返回失败 (HTTP {resp.status_code}, code={result.get('code')}): {msg}")

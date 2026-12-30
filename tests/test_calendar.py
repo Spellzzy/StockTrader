@@ -60,3 +60,31 @@ def test_2026_exchange_holidays_in_config_template():
         assert cal.is_trading_day(day) is False
     for day in ("2026-01-05", "2026-02-24", "2026-05-06", "2026-10-08"):
         assert cal.is_trading_day(day) is True
+
+
+def test_2027_exchange_holidays_in_config_template():
+    """模板里的 2027 休市表必须挡住法定休市日、放行节后首日"""
+    from pathlib import Path
+
+    import yaml
+
+    template = Path(__file__).resolve().parent.parent / "config.yaml.example"
+    cfg = yaml.safe_load(template.read_text(encoding="utf-8"))
+    cal = TradingCalendar.from_config(cfg)
+
+    for day in (
+        "2027-01-01",  # 元旦
+        "2027-02-05", "2027-02-12",  # 春节
+        "2027-04-05",  # 清明
+        "2027-05-03", "2027-05-05",  # 劳动节
+        "2027-06-09",  # 端午
+        "2027-09-15",  # 中秋
+        "2027-10-01", "2027-10-07",  # 国庆
+    ):
+        assert cal.is_trading_day(day) is False, f"{day} 应为 2027 休市日"
+
+    for day in (
+        "2027-01-04", "2027-02-15", "2027-04-06",
+        "2027-05-06", "2027-06-10", "2027-09-16", "2027-10-08",
+    ):
+        assert cal.is_trading_day(day) is True, f"{day} 应为 2027 节后开市日"

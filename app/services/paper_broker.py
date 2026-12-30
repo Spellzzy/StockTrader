@@ -93,10 +93,10 @@ class PaperBroker:
         fee_model: Optional[FeeModel] = None,
         initial_cash: Optional[float] = None,
     ):
-        from app.config import get_config
+        from app.config import get_config, get_data_dir
 
         cfg = get_config()
-        self.data_path = Path(data_path) if data_path else Path(cfg.get("data_dir", "./data")) / "paper_account.json"
+        self.data_path = Path(data_path) if data_path else get_data_dir() / "paper_account.json"
         self.fee_model = fee_model or FeeModel.from_config(cfg)
         self.default_initial_cash = float(
             initial_cash if initial_cash is not None

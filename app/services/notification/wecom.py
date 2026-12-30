@@ -22,6 +22,7 @@ class WeComChannel(NotificationChannel):
 
     async def send(self, message: NotificationMessage) -> bool:
         """通过企业微信 Webhook 发送 Markdown 消息"""
+        self._clear_error()
         payload = {
             "msgtype": "markdown",
             "markdown": {
@@ -29,8 +30,13 @@ class WeComChannel(NotificationChannel):
             },
         }
 
-        async with httpx.AsyncClient(timeout=10) as client:
+        async with httpx.AsyncClient(timeout=15) as client:
             resp = await client.post(self._webhook, json=payload)
-            result = resp.json()
+            try:
+                result = resp.json()
+            except ValueError:
+                return self._fail(f"HTTP {resp.status_code} 非 JSON 响应: {resp.text[:160]}")
             # 企业微信返回 {"errcode": 0, "errmsg": "ok"}
-            return result.get("errcode") == 0
+            if result.get("errcode") == 0:
+                return True
+            return self._fail(f"企业微信返回失败 (errcode={result.get('errcode')}): {result.get('errmsg', '')}")

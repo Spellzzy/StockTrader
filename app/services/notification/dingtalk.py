@@ -44,6 +44,7 @@ class DingTalkChannel(NotificationChannel):
 
     async def send(self, message: NotificationMessage) -> bool:
         """通过钉钉 Webhook 发送 Markdown 消息"""
+        self._clear_error()
         url = self._sign_url()
         payload = {
             "msgtype": "markdown",
@@ -53,8 +54,13 @@ class DingTalkChannel(NotificationChannel):
             },
         }
 
-        async with httpx.AsyncClient(timeout=10) as client:
+        async with httpx.AsyncClient(timeout=15) as client:
             resp = await client.post(url, json=payload)
-            result = resp.json()
+            try:
+                result = resp.json()
+            except ValueError:
+                return self._fail(f"HTTP {resp.status_code} 非 JSON 响应: {resp.text[:160]}")
             # 钉钉返回 {"errcode": 0, "errmsg": "ok"}
-            return result.get("errcode") == 0
+            if result.get("errcode") == 0:
+                return True
+            return self._fail(f"钉钉返回失败 (errcode={result.get('errcode')}): {result.get('errmsg', '')}")

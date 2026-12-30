@@ -9,6 +9,7 @@
 """
 
 import logging
+import os
 from typing import Optional, Tuple
 
 import numpy as np
@@ -20,6 +21,11 @@ from app.ai.split import time_split_indices
 from app.services.market_service import MarketService
 
 logger = logging.getLogger(__name__)
+
+
+def _default_n_jobs() -> int:
+    """限制并行线程数，避免 Windows 下 RF(n_jobs=-1) 与 XGBoost OpenMP 过载/竞争卡死"""
+    return max(1, min(4, os.cpu_count() or 1))
 
 
 class MLPredictor:
@@ -86,6 +92,7 @@ class MLPredictor:
         threshold: float = 2.0,
         model_type: str = "rf",
         n_estimators: int = 100,
+        n_jobs: Optional[int] = None,
     ) -> Optional[dict]:
         """滚动窗口验证（walk-forward）
 
@@ -132,7 +139,7 @@ class MLPredictor:
                 min_samples_split=10,
                 min_samples_leaf=5,
                 random_state=42,
-                n_jobs=-1,
+                n_jobs=n_jobs if n_jobs is not None else _default_n_jobs(),
             )
             model.fit(X_train, y_train)
             acc = float(accuracy_score(y_test, model.predict(X_test)))
@@ -162,6 +169,7 @@ class MLPredictor:
         horizon: int = 5,
         threshold: float = 2.0,
         test_ratio: float = 0.2,
+        n_jobs: Optional[int] = None,
     ) -> Optional[dict]:
         """训练 ML 模型
 
@@ -214,6 +222,7 @@ class MLPredictor:
         }
 
         results = {}
+        jobs = n_jobs if n_jobs is not None else _default_n_jobs()
 
         # ── RandomForest ──
         rf = RandomForestClassifier(
@@ -222,7 +231,7 @@ class MLPredictor:
             min_samples_split=10,
             min_samples_leaf=5,
             random_state=42,
-            n_jobs=-1,
+            n_jobs=jobs,
         )
         rf.fit(X_train, y_train)
         rf_pred = rf.predict(X_test)
@@ -265,6 +274,7 @@ class MLPredictor:
                 reg_lambda=1.0,
                 random_state=42,
                 eval_metric="mlogloss",
+                n_jobs=jobs,
             )
             xgb_model.fit(X_train, y_train_xgb)
             xgb_pred_mapped = xgb_model.predict(X_test)

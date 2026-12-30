@@ -25,6 +25,7 @@ data/stock_trader.db-wal
 
 # 模拟盘账户（本地数据）
 data/paper_account.json
+data/pick_strategy_account.json
 
 # 训练好的 ML/DL 模型（二进制大文件）
 data/models/ml/*.joblib

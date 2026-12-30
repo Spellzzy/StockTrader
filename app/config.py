@@ -26,6 +26,7 @@ ENV_SEPARATOR = "__"
 
 # 默认配置
 DEFAULT_CONFIG = {
+    "data_dir": "./data",
     "database": {
         "path": "./data/stock_trader.db",
     },
@@ -214,21 +215,28 @@ def load_config() -> dict:
     _apply_env_overrides(config)
 
     # 将相对路径转为绝对路径
+    config["data_dir"] = str(_resolve_project_path(config.get("data_dir", "./data")))
     config["database"]["path"] = str(
-        PROJECT_ROOT / config["database"]["path"]
+        _resolve_project_path(config["database"]["path"])
     )
-    config["cache"]["dir"] = str(PROJECT_ROOT / config["cache"]["dir"])
+    config["cache"]["dir"] = str(_resolve_project_path(config["cache"]["dir"]))
     config["visualization"]["save_dir"] = str(
-        PROJECT_ROOT / config["visualization"]["save_dir"]
+        _resolve_project_path(config["visualization"]["save_dir"])
     )
     config["ai"]["model"]["save_dir"] = str(
-        PROJECT_ROOT / config["ai"]["model"]["save_dir"]
+        _resolve_project_path(config["ai"]["model"]["save_dir"])
     )
     config["broker"]["draft_dir"] = str(
-        PROJECT_ROOT / config["broker"]["draft_dir"]
+        _resolve_project_path(config["broker"]["draft_dir"])
     )
 
     return config
+
+
+def _resolve_project_path(raw: str | Path) -> Path:
+    """相对路径按项目根目录解析，避免受进程当前工作目录（CWD）影响"""
+    path = Path(raw)
+    return path if path.is_absolute() else (PROJECT_ROOT / path).resolve()
 
 
 def _deep_merge(base: dict, override: dict):
@@ -262,6 +270,11 @@ def get_fee_model():
 def get_db_path() -> str:
     """获取数据库路径"""
     return get_config()["database"]["path"]
+
+
+def get_data_dir() -> Path:
+    """获取本地数据目录绝对路径（始终锚定项目根目录）"""
+    return _resolve_project_path(get_config().get("data_dir", "./data"))
 
 
 def get_stock_data_bin() -> str:

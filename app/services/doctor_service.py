@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import shutil
+from datetime import date
 from pathlib import Path
 
 from app.config import PROJECT_ROOT, get_config, get_db_path
@@ -109,6 +110,31 @@ def _check_database(cfg: dict) -> list[dict]:
             _item("database", "数据库", FAIL, f"无法读取：{type(e).__name__}: {e}", "检查 data/ 目录权限与 logs/stock-ai.log"),
             _item("migration", "迁移版本", INFO, "数据库不可读，跳过检查"),
         ]
+
+
+def _check_holidays(cfg: dict, today: date | None = None) -> dict:
+    """检查休市日历是否覆盖当年（12 月同时检查次年，防止跨年误判交易日）"""
+    today = today or date.today()
+    holidays = (cfg.get("market") or {}).get("holidays") or []
+    years: set[int] = set()
+    for raw in holidays:
+        text = str(raw).strip()[:4]
+        if text.isdigit():
+            years.add(int(text))
+
+    required = [today.year]
+    if today.month == 12:
+        required.append(today.year + 1)
+    missing = [y for y in required if y not in years]
+    if missing:
+        miss_text = "、".join(f"{y} 年" for y in missing)
+        return _item(
+            "holidays", "休市日历", WARN,
+            f"market.holidays 未包含 {miss_text}休市安排，法定节假日可能被误判为交易日",
+            "参考 config.yaml.example → market.holidays 补充对应年份休市日",
+        )
+    covered = " / ".join(str(y) for y in sorted(years))
+    return _item("holidays", "休市日历", OK, f"已覆盖 {covered} 年（共 {len(holidays)} 个工作日休市日）")
 
 
 def _check_optional(cfg: dict) -> list[dict]:
@@ -242,6 +268,7 @@ def run_checks() -> dict:
         _check_config_file(cfg),
         _check_stock_data(cfg),
         *_check_database(cfg),
+        _check_holidays(cfg),
         *_check_optional(cfg),
     ]
     state = collect_data_state(cfg)

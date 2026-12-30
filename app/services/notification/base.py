@@ -90,6 +90,20 @@ class NotificationChannel(ABC):
     所有渠道只需实现 name 属性和 send() 方法。
     """
 
+    _last_error: str = ""
+
+    @property
+    def last_error(self) -> str:
+        """最近一次发送失败的错误详情"""
+        return getattr(self, "_last_error", "")
+
+    def _clear_error(self) -> None:
+        self._last_error = ""
+
+    def _fail(self, reason: str) -> bool:
+        self._last_error = reason
+        return False
+
     @property
     @abstractmethod
     def name(self) -> str:

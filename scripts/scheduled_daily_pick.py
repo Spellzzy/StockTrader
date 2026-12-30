@@ -179,62 +179,66 @@ def main():
         logger.info("今天不是交易日，跳过。使用 --force 强制执行")
         return
 
-    from app.db.database import init_db
-    from app.services.daily_pick_service import DailyPickService
+    try:
+        from app.db.database import init_db
+        from app.services.daily_pick_service import DailyPickService
 
-    # dry-run 也需要表存在（只读预览），init_db 只是幂等建表，不写业务数据
-    init_db()
+        # dry-run 也需要表存在（只读预览），init_db 只是幂等建表，不写业务数据
+        init_db()
 
-    svc = DailyPickService(slot=slot)
-    # 复盘不分时段：15:30 这次会把昨天的 am/pm 两期一起补完
-    reviews = [] if args.pick_only else svc.review_pending(
-        force=args.force, dry_run=args.dry_run
-    )
-    for r in reviews:
-        summary = (r.get("review") or {}).get("summary") or {}
-        logger.info(
-            f"复盘 {r['pick_date']} {r['slot']} → {r['review_date']}: "
-            f"平均收盘 {summary.get('avg_close_pct', 0):+.2f}%，"
-            f"上涨 {summary.get('up_count', 0)}/{summary.get('valid_count', 0)}"
+        svc = DailyPickService(slot=slot)
+        # 复盘不分时段：15:30 这次会把昨天的 am/pm 两期一起补完
+        reviews = [] if args.pick_only else svc.review_pending(
+            force=args.force, dry_run=args.dry_run
         )
-
-    pick = {}
-    if not args.review_only:
-        if args.dry_run:
-            # dry-run 不重跑几十分钟的全市场扫描，只读本时段最近一次记录预览格式
-            pick = svc.latest(slot=slot) or {}
-            logger.info("dry-run：复用本时段最近一次摘选记录预览正文，未重跑扫描")
-        else:
-            result = svc.pick(force=args.force, slot=slot)
-            pick = result
+        for r in reviews:
+            summary = (r.get("review") or {}).get("summary") or {}
             logger.info(
-                f"{slot} 摘选 {result['pick_date']}: {result['universe_count']} → "
-                f"{result['candidate_count']} 候选 → {result['hit_count']} 命中，"
-                f"记录 Top {len(result['picks'])}"
-                + ("（复用今日该时段已有记录）" if result.get("cached") else "")
+                f"复盘 {r['pick_date']} {r['slot']} → {r['review_date']}: "
+                f"平均收盘 {summary.get('avg_close_pct', 0):+.2f}%，"
+                f"上涨 {summary.get('up_count', 0)}/{summary.get('valid_count', 0)}"
             )
 
-    if not reviews and not pick:
-        logger.info("本次无复盘也无摘选结果，跳过落盘与推送")
-        print("今日无摘选/复盘结果。")
-        return
+        pick = {}
+        if not args.review_only:
+            if args.dry_run:
+                # dry-run 不重跑几十分钟的全市场扫描，只读本时段最近一次记录预览格式
+                pick = svc.latest(slot=slot) or {}
+                logger.info("dry-run：复用本时段最近一次摘选记录预览正文，未重跑扫描")
+            else:
+                result = svc.pick(force=args.force, slot=slot)
+                pick = result
+                logger.info(
+                    f"{slot} 摘选 {result['pick_date']}: {result['universe_count']} → "
+                    f"{result['candidate_count']} 候选 → {result['hit_count']} 命中，"
+                    f"记录 Top {len(result['picks'])}"
+                    + ("（复用今日该时段已有记录）" if result.get("cached") else "")
+                )
 
-    message = build_message(reviews, pick)
-    print(message)
+        if not reviews and not pick:
+            logger.info("本次无复盘也无摘选结果，跳过落盘与推送")
+            print("今日无摘选/复盘结果。")
+            return
 
-    if args.dry_run:
-        logger.info("dry-run：未落盘、未推送、未写业务记录")
-        return
+        message = build_message(reviews, pick)
+        print(message)
 
-    paths = persist(reviews, pick, message, output_dir=args.report_dir, slot=slot)
-    logger.info(f"报告已落盘: {paths['markdown']} / {paths['json']}")
+        if args.dry_run:
+            logger.info("dry-run：未落盘、未推送、未写业务记录")
+            return
 
-    if not args.no_push:
-        try:
-            for ch_name, success, err in push(message, slot=slot):
-                logger.info(f"✅ {ch_name} 推送成功" if success else f"❌ {ch_name} 推送失败: {err}")
-        except Exception as e:
-            logger.warning(f"推送失败（不影响报告）: {e}")
+        paths = persist(reviews, pick, message, output_dir=args.report_dir, slot=slot)
+        logger.info(f"报告已落盘: {paths['markdown']} / {paths['json']}")
+
+        if not args.no_push:
+            try:
+                for ch_name, success, err in push(message, slot=slot):
+                    logger.info(f"✅ {ch_name} 推送成功" if success else f"❌ {ch_name} 推送失败: {err}")
+            except Exception as e:
+                logger.warning(f"推送失败（不影响报告）: {e}")
+    except Exception as e:
+        logger.exception(f"每日摘选执行异常: {e}")
+        sys.exit(1)
 
 
 if __name__ == "__main__":

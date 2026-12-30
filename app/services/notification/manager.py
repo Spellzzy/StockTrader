@@ -1,6 +1,7 @@
 """通知管理器 — 多渠道分发"""
 
 import asyncio
+import logging
 from datetime import datetime
 from typing import Dict, List, Optional, Tuple
 
@@ -9,6 +10,27 @@ from app.services.notification.base import (
     NotificationLevel,
     NotificationMessage,
 )
+
+logger = logging.getLogger(__name__)
+
+
+def _format_exception(exc: Exception) -> str:
+    """格式化异常信息，防止 httpx.ReadTimeout('') 等空消息异常丢失原因"""
+    detail = str(exc).strip()
+    name = type(exc).__name__
+    return f"{name}: {detail}" if detail else name
+
+
+def _is_retryable_error(exc: Exception) -> bool:
+    """网络瞬断/超时类异常允许短退避重试，业务/鉴权错不重试"""
+    if isinstance(exc, (TimeoutError, ConnectionError, OSError)):
+        return True
+    try:
+        import httpx
+
+        return isinstance(exc, (httpx.TimeoutException, httpx.NetworkError))
+    except ImportError:
+        return False
 
 
 class NotificationManager:
@@ -175,12 +197,29 @@ class NotificationManager:
         channel: NotificationChannel,
         message: NotificationMessage,
     ) -> Tuple[str, bool, str]:
-        """带异常捕获的发送"""
-        try:
-            success = await channel.send(message)
-            return (name, success, "" if success else "发送返回失败")
-        except Exception as e:
-            return (name, False, str(e))
+        """带异常捕获与网络超时重试的发送（应对 9:00 推送高峰抖动）"""
+        max_retries = int(self._config.get("max_retries", 2))
+        retry_delay = float(self._config.get("retry_delay_seconds", 1.5))
+
+        for attempt in range(max_retries + 1):
+            try:
+                success = await channel.send(message)
+                if success:
+                    return (name, True, "")
+                reason = getattr(channel, "last_error", "") or "发送返回失败"
+                return (name, False, reason)
+            except Exception as e:
+                err_text = _format_exception(e)
+                if attempt < max_retries and _is_retryable_error(e):
+                    wait = retry_delay * (attempt + 1)
+                    logger.warning(
+                        f"通知渠道 {name} 第 {attempt + 1} 次发送遇到网络异常 ({err_text})，"
+                        f"{wait:.1f}s 后重试"
+                    )
+                    await asyncio.sleep(wait)
+                    continue
+                return (name, False, err_text)
+        return (name, False, "发送返回失败")
 
     def _sync_send(
         self,
@@ -197,26 +236,25 @@ class NotificationManager:
 
         results = []
 
-        def _run_in_new_loop(ch, msg):
-            """在新线程的新事件循环中运行异步 send"""
+        def _run_in_new_loop(ch_name, ch, msg):
+            """在新线程的新事件循环中复用带重试与错误透传的 _send_with_catch"""
             new_loop = asyncio.new_event_loop()
             try:
-                return new_loop.run_until_complete(ch.send(msg))
+                return new_loop.run_until_complete(self._send_with_catch(ch_name, ch, msg))
             finally:
                 new_loop.close()
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=len(channels) or 1) as pool:
             futures = {}
             for ch_name, ch in channels.items():
-                fut = pool.submit(_run_in_new_loop, ch, message)
+                fut = pool.submit(_run_in_new_loop, ch_name, ch, message)
                 futures[ch_name] = fut
 
             for ch_name, fut in futures.items():
                 try:
-                    success = fut.result(timeout=30)
-                    results.append((ch_name, success, "" if success else "发送返回失败"))
+                    results.append(fut.result(timeout=60))
                 except Exception as e:
-                    results.append((ch_name, False, str(e)))
+                    results.append((ch_name, False, _format_exception(e)))
 
         return results
 
