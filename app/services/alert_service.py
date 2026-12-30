@@ -8,7 +8,7 @@ from typing import List, Optional
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.db.database import get_session
+from app.db.database import managed_session
 from app.models.alert import Alert, AlertHistory, AlertConditionType
 from app.models.stock import normalize_stock_code
 from app.services.market_service import MarketService
@@ -27,7 +27,7 @@ class AlertService:
     """
 
     def __init__(self, session: Optional[Session] = None):
-        self.session = session or get_session()
+        self._external_session = session
         self.market = MarketService()
         self.feature_engine = FeatureEngine()
 
@@ -38,6 +38,9 @@ class AlertService:
             self.notifier = NotificationManager()
         except Exception:
             pass
+
+    def _session_ctx(self):
+        return managed_session(self._external_session)
 
     # ==================== CRUD ====================
 
@@ -94,10 +97,11 @@ class AlertService:
             note=note,
         )
 
-        self.session.add(alert)
-        self.session.commit()
-        self.session.refresh(alert)
-        return alert
+        with self._session_ctx() as session:
+            session.add(alert)
+            session.commit()
+            session.refresh(alert)
+            return alert
 
     def list_alerts(
         self,
@@ -120,43 +124,48 @@ class AlertService:
         if active_only:
             stmt = stmt.where(Alert.is_active == True)
 
-        return list(self.session.execute(stmt).scalars().all())
+        with self._session_ctx() as session:
+            return list(session.execute(stmt).scalars().all())
 
     def get_alert(self, alert_id: int) -> Optional[Alert]:
         """根据 ID 获取预警规则"""
-        return self.session.get(Alert, alert_id)
+        with self._session_ctx() as session:
+            return session.get(Alert, alert_id)
 
     def delete_alert(self, alert_id: int) -> bool:
         """删除预警规则"""
-        alert = self.session.get(Alert, alert_id)
-        if alert:
-            self.session.delete(alert)
-            self.session.commit()
-            return True
-        return False
+        with self._session_ctx() as session:
+            alert = session.get(Alert, alert_id)
+            if alert:
+                session.delete(alert)
+                session.commit()
+                return True
+            return False
 
     def toggle_alert(self, alert_id: int) -> Optional[Alert]:
         """启用/暂停预警规则"""
-        alert = self.session.get(Alert, alert_id)
-        if not alert:
-            return None
-        alert.is_active = not alert.is_active
-        alert.updated_at = datetime.now()
-        self.session.commit()
-        self.session.refresh(alert)
-        return alert
+        with self._session_ctx() as session:
+            alert = session.get(Alert, alert_id)
+            if not alert:
+                return None
+            alert.is_active = not alert.is_active
+            alert.updated_at = datetime.now()
+            session.commit()
+            session.refresh(alert)
+            return alert
 
     def reset_alert(self, alert_id: int) -> Optional[Alert]:
         """重置预警（清除已触发状态，重新监控）"""
-        alert = self.session.get(Alert, alert_id)
-        if not alert:
-            return None
-        alert.is_triggered = False
-        alert.is_active = True
-        alert.updated_at = datetime.now()
-        self.session.commit()
-        self.session.refresh(alert)
-        return alert
+        with self._session_ctx() as session:
+            alert = session.get(Alert, alert_id)
+            if not alert:
+                return None
+            alert.is_triggered = False
+            alert.is_active = True
+            alert.updated_at = datetime.now()
+            session.commit()
+            session.refresh(alert)
+            return alert
 
     # ==================== 条件匹配引擎 ====================
 
@@ -175,7 +184,8 @@ class AlertService:
         )
         now = datetime.now()
         default_cooldown = self._default_cooldown()
-        alerts = list(self.session.execute(stmt).scalars().all())
+        with self._session_ctx() as session:
+            alerts = list(session.execute(stmt).scalars().all())
 
         active = [a for a in alerts if not a.in_cooldown(now, default_cooldown)]
         skipped = len(alerts) - len(active)
@@ -479,44 +489,51 @@ class AlertService:
         """
         now = datetime.now()
 
-        # 创建触发历史
-        history = AlertHistory(
-            alert_id=alert.id,
-            stock_code=alert.stock_code,
-            stock_name=alert.stock_name,
-            condition_type=alert.condition_type,
-            condition_desc=alert.condition_desc,
-            trigger_value=result.get("value"),
-            threshold=alert.threshold,
-            message=result.get("message", ""),
-            price=quote.get("price"),
-            change_percent=quote.get("change_percent"),
-            volume=quote.get("volume"),
-            triggered_at=now,
-        )
-        self.session.add(history)
+        with self._session_ctx() as session:
+            db_alert = session.get(Alert, alert.id) if alert.id is not None else None
+            target = db_alert or alert
 
-        # 更新预警状态
-        alert.is_triggered = True
-        alert.trigger_count += 1
-        alert.last_triggered_at = now
-        alert.updated_at = now
+            # 创建触发历史
+            history = AlertHistory(
+                alert_id=target.id,
+                stock_code=target.stock_code,
+                stock_name=target.stock_name,
+                condition_type=target.condition_type,
+                condition_desc=target.condition_desc,
+                trigger_value=result.get("value"),
+                threshold=target.threshold,
+                message=result.get("message", ""),
+                price=quote.get("price"),
+                change_percent=quote.get("change_percent"),
+                volume=quote.get("volume"),
+                triggered_at=now,
+            )
+            session.add(history)
 
-        # 如果不可重复触发，则停用
-        if not alert.repeat:
-            alert.is_active = False
+            # 更新预警状态
+            target.is_triggered = True
+            target.trigger_count += 1
+            target.last_triggered_at = now
+            target.updated_at = now
 
-        self.session.commit()
+            # 如果不可重复触发，则停用
+            if not target.repeat:
+                target.is_active = False
 
-        # 触发消息推送
+            session.commit()
+            session.refresh(history)
+            if db_alert is not None:
+                session.refresh(target)
+
+        # 触发消息推送（在 DB 事务提交并关闭后执行，避免网络耗时占锁）
         if self.notifier and self.notifier.is_enabled:
             try:
-                self.notifier.notify_alert(alert, quote, result.get("message", ""))
+                self.notifier.notify_alert(target, quote, result.get("message", ""))
             except Exception:
                 pass  # 推送失败不影响核心逻辑
 
         return {
-            "alert": alert,
+            "alert": target,
             "history": history,
             "trigger_value": result.get("value"),
             "message": result.get("message", ""),
@@ -548,7 +565,8 @@ class AlertService:
             stmt = stmt.where(AlertHistory.alert_id == alert_id)
 
         stmt = stmt.limit(limit)
-        return list(self.session.execute(stmt).scalars().all())
+        with self._session_ctx() as session:
+            return list(session.execute(stmt).scalars().all())
 
     # ==================== 实时监控模式 ====================
 

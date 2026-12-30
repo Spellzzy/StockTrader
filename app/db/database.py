@@ -3,9 +3,9 @@
 import os
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterator
+from typing import Iterator, Optional
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker, Session
 
 from app.config import get_db_path
@@ -14,6 +14,32 @@ from app.models.base import Base
 # 全局引擎和会话工厂
 _engine = None
 _SessionFactory = None
+
+SQLITE_BUSY_TIMEOUT_MS = 10_000
+
+
+def configure_sqlite_engine(engine) -> None:
+    """为 SQLite 引擎挂载并发安全 PRAGMA（WAL + busy_timeout + foreign_keys）
+
+    Web UI 与多个后台定时任务会并发读写同一份 stock_trader.db；
+    开启 WAL 允许读写并行，busy_timeout 避免短暂写锁直接抛 database is locked。
+    内存库（:memory:）不支持 WAL，自动跳过。
+    """
+    if not str(engine.url.drivername).startswith("sqlite"):
+        return
+    is_memory = not engine.url.database or engine.url.database == ":memory:"
+
+    @event.listens_for(engine, "connect")
+    def _set_sqlite_pragma(dbapi_conn, _connection_record):
+        cursor = dbapi_conn.cursor()
+        try:
+            cursor.execute(f"PRAGMA busy_timeout={SQLITE_BUSY_TIMEOUT_MS}")
+            cursor.execute("PRAGMA foreign_keys=ON")
+            if not is_memory:
+                cursor.execute("PRAGMA journal_mode=WAL")
+                cursor.execute("PRAGMA synchronous=NORMAL")
+        finally:
+            cursor.close()
 
 
 def get_engine():
@@ -26,8 +52,9 @@ def get_engine():
         _engine = create_engine(
             f"sqlite:///{db_path}",
             echo=False,
-            connect_args={"check_same_thread": False},
+            connect_args={"check_same_thread": False, "timeout": SQLITE_BUSY_TIMEOUT_MS / 1000},
         )
+        configure_sqlite_engine(_engine)
     return _engine
 
 
@@ -35,7 +62,8 @@ def get_session_factory():
     """获取会话工厂（单例）"""
     global _SessionFactory
     if _SessionFactory is None:
-        _SessionFactory = sessionmaker(bind=get_engine())
+        # expire_on_commit=False 确保短生命周期会话关闭后，返回的 ORM 对象仍可安全读取字段
+        _SessionFactory = sessionmaker(bind=get_engine(), expire_on_commit=False)
     return _SessionFactory
 
 
@@ -57,6 +85,25 @@ def session_scope() -> Iterator[Session]:
     try:
         yield session
         session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
+
+
+@contextmanager
+def managed_session(external_session: Optional[Session] = None) -> Iterator[Session]:
+    """服务层统一会话管理：
+    - 外部注入（单测/外层事务）时直接复用，不负责关闭；
+    - 未注入时每次操作独立创建，异常自动回滚，退出必定关闭，消除连接泄漏。
+    """
+    if external_session is not None:
+        yield external_session
+        return
+    session = get_session()
+    try:
+        yield session
     except Exception:
         session.rollback()
         raise

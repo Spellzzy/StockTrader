@@ -11,7 +11,7 @@ from sqlalchemy import select, desc, and_
 from sqlalchemy.orm import Session
 
 from app.config import get_fee_model
-from app.db.database import get_session
+from app.db.database import managed_session
 from app.models.trade import Trade
 from app.models.stock import normalize_stock_code, Stock
 
@@ -22,13 +22,10 @@ class TradeService:
     """交易记录 CRUD 服务"""
 
     def __init__(self, session: Optional[Session] = None):
-        self._session = session
+        self._external_session = session
 
-    @property
-    def session(self) -> Session:
-        if self._session is None:
-            self._session = get_session()
-        return self._session
+    def _session_ctx(self):
+        return managed_session(self._external_session)
 
     def add_trade(
         self,
@@ -112,13 +109,14 @@ class TradeService:
             note=note,
         )
 
-        # 如果是卖出，尝试匹配买入记录计算盈亏
-        if action == "sell":
-            self._calc_sell_profit(trade)
+        with self._session_ctx() as session:
+            # 如果是卖出，尝试匹配买入记录计算盈亏
+            if action == "sell":
+                self._calc_sell_profit(session, trade)
 
-        self.session.add(trade)
-        self.session.commit()
-        self.session.refresh(trade)
+            session.add(trade)
+            session.commit()
+            session.refresh(trade)
 
         self._notify_trade(trade)
         return trade
@@ -146,10 +144,10 @@ class TradeService:
         except Exception as e:
             logger.warning(f"交易推送失败（不影响记录）: {e}")
 
-    def _calc_sell_profit(self, sell_trade: Trade):
+    def _calc_sell_profit(self, session: Session, sell_trade: Trade):
         """计算卖出盈亏（基于平均成本法）"""
         # 查询同股票的所有买入记录
-        buys = self.session.execute(
+        buys = session.execute(
             select(Trade)
             .where(
                 and_(
@@ -160,7 +158,7 @@ class TradeService:
             .order_by(Trade.trade_time)
         ).scalars().all()
 
-        sells = self.session.execute(
+        sells = session.execute(
             select(Trade)
             .where(
                 and_(
@@ -232,33 +230,37 @@ class TradeService:
             stmt = stmt.where(Trade.trade_time <= end_date)
 
         stmt = stmt.limit(limit).offset(offset)
-        return list(self.session.execute(stmt).scalars().all())
+        with self._session_ctx() as session:
+            return list(session.execute(stmt).scalars().all())
 
     def get_trade(self, trade_id: int) -> Optional[Trade]:
         """根据ID获取交易记录"""
-        return self.session.get(Trade, trade_id)
+        with self._session_ctx() as session:
+            return session.get(Trade, trade_id)
 
     def delete_trade(self, trade_id: int) -> bool:
         """删除交易记录"""
-        trade = self.session.get(Trade, trade_id)
-        if trade:
-            self.session.delete(trade)
-            self.session.commit()
-            return True
-        return False
+        with self._session_ctx() as session:
+            trade = session.get(Trade, trade_id)
+            if trade:
+                session.delete(trade)
+                session.commit()
+                return True
+            return False
 
     def update_trade(self, trade_id: int, **kwargs) -> Optional[Trade]:
         """更新交易记录"""
-        trade = self.session.get(Trade, trade_id)
-        if not trade:
-            return None
-        for key, value in kwargs.items():
-            if hasattr(trade, key):
-                setattr(trade, key, value)
-        trade.updated_at = datetime.now()
-        self.session.commit()
-        self.session.refresh(trade)
-        return trade
+        with self._session_ctx() as session:
+            trade = session.get(Trade, trade_id)
+            if not trade:
+                return None
+            for key, value in kwargs.items():
+                if hasattr(trade, key):
+                    setattr(trade, key, value)
+            trade.updated_at = datetime.now()
+            session.commit()
+            session.refresh(trade)
+            return trade
 
     def export_csv(self, filepath: str = "", **filter_kwargs) -> str:
         """导出交易记录为 CSV

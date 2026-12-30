@@ -98,30 +98,28 @@ class OrderService:
 
             broker = get_broker(cfg=cfg)
 
-        self._session = session
+        self._external_session = session
         self.cfg = cfg
         self.broker = broker
         self.calendar = calendar
         self.limits = RiskLimits.from_config(cfg)
 
-    @property
-    def session(self) -> Session:
-        if self._session is None:
-            from app.db.database import get_session
+    def _session_ctx(self):
+        from app.db.database import managed_session
 
-            self._session = get_session()
-        return self._session
+        return managed_session(self._external_session)
 
     # ==================== 查询 ====================
 
     def get(self, client_order_id: str) -> Optional[Order]:
-        rec = self.session.execute(
-            select(OrderRecord).where(OrderRecord.client_order_id == client_order_id)
-        ).scalar_one_or_none()
-        return _to_domain(rec) if rec else None
+        with self._session_ctx() as session:
+            rec = session.execute(
+                select(OrderRecord).where(OrderRecord.client_order_id == client_order_id)
+            ).scalar_one_or_none()
+            return _to_domain(rec) if rec else None
 
-    def _get_record(self, client_order_id: str) -> OrderRecord:
-        rec = self.session.execute(
+    def _get_record(self, session: Session, client_order_id: str) -> OrderRecord:
+        rec = session.execute(
             select(OrderRecord).where(OrderRecord.client_order_id == client_order_id)
         ).scalar_one_or_none()
         if rec is None:
@@ -132,16 +130,18 @@ class OrderService:
         stmt = select(OrderRecord).order_by(OrderRecord.created_at.desc()).limit(limit)
         if status:
             stmt = stmt.where(OrderRecord.status == status)
-        return [_to_domain(r) for r in self.session.execute(stmt).scalars().all()]
+        with self._session_ctx() as session:
+            return [_to_domain(r) for r in session.execute(stmt).scalars().all()]
 
     def events(self, client_order_id: str) -> list[OrderEventRecord]:
-        return list(
-            self.session.execute(
-                select(OrderEventRecord)
-                .where(OrderEventRecord.client_order_id == client_order_id)
-                .order_by(OrderEventRecord.at)
-            ).scalars().all()
-        )
+        with self._session_ctx() as session:
+            return list(
+                session.execute(
+                    select(OrderEventRecord)
+                    .where(OrderEventRecord.client_order_id == client_order_id)
+                    .order_by(OrderEventRecord.at)
+                ).scalars().all()
+            )
 
     # ==================== 创建（幂等） ====================
 
@@ -197,9 +197,10 @@ class OrderService:
             dry_run=True,
             note=order.note,
         )
-        self.session.add(rec)
-        self._event(order.client_order_id, None, OrderStatus.CREATED, "信号生成")
-        self.session.commit()
+        with self._session_ctx() as session:
+            session.add(rec)
+            self._event(session, order.client_order_id, None, OrderStatus.CREATED, "信号生成")
+            session.commit()
         logger.info(f"订单创建: {oid} {order.side.value} {code} x{quantity} @ {price}")
         return order, True
 
@@ -236,44 +237,45 @@ class OrderService:
             order, now, calendar=self.calendar, enforce_session=enforce_session
         )
 
-        # 当日已创建/已提交订单金额
+        # 当日已创建/已提交订单金额 + 持仓 + T+1 检查
         today_start = datetime.combine(now.date(), datetime.min.time())
-        daily_amount = float(
-            self.session.execute(
-                select(func.coalesce(func.sum(OrderRecord.price * OrderRecord.quantity), 0.0)).where(
-                    OrderRecord.created_at >= today_start,
-                    OrderRecord.status.notin_([
-                        OrderStatus.CANCELLED.value,
-                        OrderStatus.REJECTED.value,
-                        OrderStatus.EXPIRED.value,
-                    ]),
-                )
-            ).scalar_one()
-        )
-
-        # 持仓（只读 DB，不查行情）
-        from app.services.portfolio_service import PortfolioService
-
-        try:
-            positions = PortfolioService(session=self.session).get_portfolio()
-        except Exception as e:
-            logger.warning(f"持仓读取失败，跳过持仓类风控: {e}")
-            positions = []
-
-        bought_today = False
-        if order.side == OrderSide.SELL:
-            from app.models.trade import Trade
-
-            bought_today = (
-                self.session.execute(
-                    select(func.count(Trade.id)).where(
-                        Trade.stock_code == order.code,
-                        Trade.action == "buy",
-                        Trade.trade_time >= today_start,
+        with self._session_ctx() as session:
+            daily_amount = float(
+                session.execute(
+                    select(func.coalesce(func.sum(OrderRecord.price * OrderRecord.quantity), 0.0)).where(
+                        OrderRecord.created_at >= today_start,
+                        OrderRecord.status.notin_([
+                            OrderStatus.CANCELLED.value,
+                            OrderStatus.REJECTED.value,
+                            OrderStatus.EXPIRED.value,
+                        ]),
                     )
                 ).scalar_one()
-                > 0
             )
+
+            # 持仓（只读 DB，不查行情）
+            from app.services.portfolio_service import PortfolioService
+
+            try:
+                positions = PortfolioService(session=session).get_portfolio()
+            except Exception as e:
+                logger.warning(f"持仓读取失败，跳过持仓类风控: {e}")
+                positions = []
+
+            bought_today = False
+            if order.side == OrderSide.SELL:
+                from app.models.trade import Trade
+
+                bought_today = (
+                    session.execute(
+                        select(func.count(Trade.id)).where(
+                            Trade.stock_code == order.code,
+                            Trade.action == "buy",
+                            Trade.trade_time >= today_start,
+                        )
+                    ).scalar_one()
+                    > 0
+                )
 
         violations += self.limits.check_portfolio(
             order,
@@ -301,61 +303,62 @@ class OrderService:
             dry_run: True = 只出草稿/影子提交，不产生真实委托
         """
         now = now or datetime.now()
-        rec = self._get_record(client_order_id)
-        order = _to_domain(rec)
+        with self._session_ctx() as session:
+            rec = self._get_record(session, client_order_id)
+            order = _to_domain(rec)
 
-        if order.is_terminal:
-            return {"ok": False, "reason": f"订单已终结: {order.status.value}"}
-        if order.status == OrderStatus.UNKNOWN:
-            # 最危险的场景：提交超时后不知道券商有没有收到，重下 = 重复成交
-            return {
-                "ok": False,
-                "reason": "订单状态不明，禁止重新提交；请对账后用 order fill 或 order cancel 处理",
-            }
+            if order.is_terminal:
+                return {"ok": False, "reason": f"订单已终结: {order.status.value}"}
+            if order.status == OrderStatus.UNKNOWN:
+                # 最危险的场景：提交超时后不知道券商有没有收到，重下 = 重复成交
+                return {
+                    "ok": False,
+                    "reason": "订单状态不明，禁止重新提交；请对账后用 order fill 或 order cancel 处理",
+                }
 
-        # 开关：真实提交必须显式打开 broker.enabled + 人工确认
-        if not dry_run:
-            if not self.limits.enabled:
-                raise OrderRejected(
-                    "kill switch 未打开: broker.enabled=false，拒绝真实提交"
+            # 开关：真实提交必须显式打开 broker.enabled + 人工确认
+            if not dry_run:
+                if not self.limits.enabled:
+                    raise OrderRejected(
+                        "kill switch 未打开: broker.enabled=false，拒绝真实提交"
+                    )
+                if self.limits.require_confirmation and not confirmed:
+                    raise OrderRejected("真实提交需要人工二次确认 (--yes)")
+                violations = self.risk_check(
+                    order, now=now, enforce_session=enforce_session
                 )
-            if self.limits.require_confirmation and not confirmed:
-                raise OrderRejected("真实提交需要人工二次确认 (--yes)")
-            violations = self.risk_check(
-                order, now=now, enforce_session=enforce_session
-            )
-            if violations:
-                self._move(order, OrderStatus.REJECTED, "风控拒绝: " + "; ".join(violations))
-                self._persist(rec, order)
-                raise OrderRejected("; ".join(violations))
+                if violations:
+                    self._move(session, order, OrderStatus.REJECTED, "风控拒绝: " + "; ".join(violations))
+                    self._persist(session, rec, order)
+                    raise OrderRejected("; ".join(violations))
 
-        if not dry_run and not is_trading_session(now, self.calendar):
-            raise OrderRejected(f"{now:%H:%M} 不在交易时段，拒绝真实提交")
+            if not dry_run and not is_trading_session(now, self.calendar):
+                raise OrderRejected(f"{now:%H:%M} 不在交易时段，拒绝真实提交")
 
-        result = self.broker.submit(order, dry_run=dry_run)
+            result = self.broker.submit(order, dry_run=dry_run)
 
-        if result.status is not None:
-            try:
-                order = self._move(order, result.status, result.message)
-            except InvalidTransition as e:
-                logger.error(f"通道返回非法状态: {e}")
-                order = self._move(order, OrderStatus.UNKNOWN, str(e))
+            if result.status is not None:
+                try:
+                    order = self._move(session, order, result.status, result.message)
+                except InvalidTransition as e:
+                    logger.error(f"通道返回非法状态: {e}")
+                    order = self._move(session, order, OrderStatus.UNKNOWN, str(e))
 
-        order.filled_quantity = max(order.filled_quantity, result.filled_quantity)
-        order.filled_price = result.filled_price or order.filled_price
-        order.dry_run = dry_run
-        rec.submitted_at = now
-        _sync(rec, order)
-        self.session.commit()
+            order.filled_quantity = max(order.filled_quantity, result.filled_quantity)
+            order.filled_price = result.filled_price or order.filled_price
+            order.dry_run = dry_run
+            rec.submitted_at = now
+            _sync(rec, order)
+            session.commit()
 
-        return {
-            "ok": result.ok,
-            "status": order.status.value,
-            "message": result.message,
-            "dry_run": dry_run,
-            "broker": self.broker.name,
-            "raw": result.raw,
-        }
+            return {
+                "ok": result.ok,
+                "status": order.status.value,
+                "message": result.message,
+                "dry_run": dry_run,
+                "broker": self.broker.name,
+                "raw": result.raw,
+            }
 
     # ==================== 成交回填 ====================
 
@@ -367,77 +370,79 @@ class OrderService:
         write_trade: bool = True,
     ) -> dict:
         """回填成交（人工通道的主要入口），并写 trades 表 + 推送 + 重建持仓"""
-        rec = self._get_record(client_order_id)
-        order = _to_domain(rec)
+        with self._session_ctx() as session:
+            rec = self._get_record(session, client_order_id)
+            order = _to_domain(rec)
 
-        if order.is_terminal:
-            raise OrderRejected(f"订单已终结: {order.status.value}，不能回填")
+            if order.is_terminal:
+                raise OrderRejected(f"订单已终结: {order.status.value}，不能回填")
 
-        filled_qty = int(quantity or order.remaining_quantity)
-        if filled_qty <= 0 or filled_qty % 100 != 0 or filled_qty > order.remaining_quantity:
-            raise OrderRejected(
-                f"成交量 {filled_qty} 不合法（须为整手且不超过剩余 {order.remaining_quantity}）"
+            filled_qty = int(quantity or order.remaining_quantity)
+            if filled_qty <= 0 or filled_qty % 100 != 0 or filled_qty > order.remaining_quantity:
+                raise OrderRejected(
+                    f"成交量 {filled_qty} 不合法（须为整手且不超过剩余 {order.remaining_quantity}）"
+                )
+            if price <= 0:
+                raise OrderRejected("成交价必须大于 0")
+
+            order.filled_quantity += filled_qty
+            order.filled_price = float(price)
+            new_status = (
+                OrderStatus.FILLED if order.remaining_quantity == 0
+                else OrderStatus.PARTIALLY_FILLED
             )
-        if price <= 0:
-            raise OrderRejected("成交价必须大于 0")
+            order = self._move(session, order, new_status, f"成交回填 {filled_qty}股 @ {price}")
+            _sync(rec, order)
+            session.commit()
 
-        order.filled_quantity += filled_qty
-        order.filled_price = float(price)
-        new_status = (
-            OrderStatus.FILLED if order.remaining_quantity == 0
-            else OrderStatus.PARTIALLY_FILLED
-        )
-        order = self._move(order, new_status, f"成交回填 {filled_qty}股 @ {price}")
-        _sync(rec, order)
-        self.session.commit()
+            trade_id = None
+            if write_trade:
+                from app.services.trade_service import TradeService
 
-        trade_id = None
-        if write_trade:
-            from app.services.trade_service import TradeService
+                trade = TradeService(session=session).add_trade(
+                    stock_code=order.code,
+                    action=order.side.value,
+                    price=order.filled_price,
+                    quantity=filled_qty,
+                    stock_name=order.name,
+                    strategy=order.strategy,
+                    note=f"order:{order.client_order_id}",
+                )
+                trade_id = trade.id
 
-            trade = TradeService(session=self.session).add_trade(
-                stock_code=order.code,
-                action=order.side.value,
-                price=order.filled_price,
-                quantity=filled_qty,
-                stock_name=order.name,
-                strategy=order.strategy,
-                note=f"order:{order.client_order_id}",
-            )
-            trade_id = trade.id
+                from app.services.portfolio_service import PortfolioService
 
-            from app.services.portfolio_service import PortfolioService
+                try:
+                    PortfolioService(session=session).rebuild_portfolio()
+                except Exception as e:
+                    logger.warning(f"持仓重算失败（成交已记录）: {e}")
 
-            try:
-                PortfolioService(session=self.session).rebuild_portfolio()
-            except Exception as e:
-                logger.warning(f"持仓重算失败（成交已记录）: {e}")
-
-        return {
-            "ok": True,
-            "status": order.status.value,
-            "filled_quantity": filled_qty,
-            "filled_price": order.filled_price,
-            "trade_id": trade_id,
-        }
+            return {
+                "ok": True,
+                "status": order.status.value,
+                "filled_quantity": filled_qty,
+                "filled_price": order.filled_price,
+                "trade_id": trade_id,
+            }
 
     # ==================== 撤单 / 超时 / 恢复 ====================
 
     def cancel(self, client_order_id: str, reason: str = "人工撤单") -> Order:
-        rec = self._get_record(client_order_id)
-        order = _to_domain(rec)
-        if order.is_terminal:
-            raise OrderRejected(f"订单已终结: {order.status.value}")
+        with self._session_ctx() as session:
+            rec = self._get_record(session, client_order_id)
+            order = _to_domain(rec)
+            if order.is_terminal:
+                raise OrderRejected(f"订单已终结: {order.status.value}")
 
-        try:
-            self.broker.cancel(order)
-        except Exception as e:
-            logger.warning(f"通道撤单失败（本地仍置为已撤）: {e}")
+            try:
+                self.broker.cancel(order)
+            except Exception as e:
+                logger.warning(f"通道撤单失败（本地仍置为已撤）: {e}")
 
-        order = self._move(order, OrderStatus.CANCELLED, reason)
-        _sync(rec, order)
-        self.session.commit()
-        return order
+            order = self._move(session, order, OrderStatus.CANCELLED, reason)
+            _sync(rec, order)
+            session.commit()
+            return order
 
     def expire_stale(self, now: Optional[datetime] = None) -> list[str]:
         """超时未成交自动撤单/过期"""
@@ -445,28 +450,29 @@ class OrderService:
         deadline = now - timedelta(minutes=self.limits.timeout_minutes)
         expired: list[str] = []
 
-        records = self.session.execute(
-            select(OrderRecord).where(OrderRecord.status.in_(OPEN_STATUSES))
-        ).scalars().all()
+        with self._session_ctx() as session:
+            records = session.execute(
+                select(OrderRecord).where(OrderRecord.status.in_(OPEN_STATUSES))
+            ).scalars().all()
 
-        for rec in records:
-            if (rec.created_at or now) > deadline:
-                continue
-            order = _to_domain(rec)
-            if order.status == OrderStatus.SUBMITTED and not order.dry_run:
-                # 真实委托超时 → 状态不明，禁止重下，等对账
-                order = self._move(order, OrderStatus.UNKNOWN, "真实委托超时，状态不明")
-            else:
-                order = self._move(order, OrderStatus.EXPIRED, "草稿超时未执行")
-                try:
-                    self.broker.cancel(order)
-                except Exception:
-                    pass
-            _sync(rec, order)
-            expired.append(order.client_order_id)
+            for rec in records:
+                if (rec.created_at or now) > deadline:
+                    continue
+                order = _to_domain(rec)
+                if order.status == OrderStatus.SUBMITTED and not order.dry_run:
+                    # 真实委托超时 → 状态不明，禁止重下，等对账
+                    order = self._move(session, order, OrderStatus.UNKNOWN, "真实委托超时，状态不明")
+                else:
+                    order = self._move(session, order, OrderStatus.EXPIRED, "草稿超时未执行")
+                    try:
+                        self.broker.cancel(order)
+                    except Exception:
+                        pass
+                _sync(rec, order)
+                expired.append(order.client_order_id)
 
-        if expired:
-            self.session.commit()
+            if expired:
+                session.commit()
         return expired
 
     def recover_on_startup(self, now: Optional[datetime] = None) -> list[str]:
@@ -478,23 +484,24 @@ class OrderService:
         deadline = now - timedelta(minutes=self.limits.timeout_minutes)
         recovered: list[str] = []
 
-        records = self.session.execute(
-            select(OrderRecord).where(
-                OrderRecord.status == OrderStatus.SUBMITTED.value,
-                OrderRecord.dry_run.is_(False),
-            )
-        ).scalars().all()
+        with self._session_ctx() as session:
+            records = session.execute(
+                select(OrderRecord).where(
+                    OrderRecord.status == OrderStatus.SUBMITTED.value,
+                    OrderRecord.dry_run.is_(False),
+                )
+            ).scalars().all()
 
-        for rec in records:
-            if (rec.submitted_at or rec.created_at or now) > deadline:
-                continue
-            order = _to_domain(rec)
-            order = self._move(order, OrderStatus.UNKNOWN, "重启恢复：委托状态不明，等待对账")
-            _sync(rec, order)
-            recovered.append(order.client_order_id)
+            for rec in records:
+                if (rec.submitted_at or rec.created_at or now) > deadline:
+                    continue
+                order = _to_domain(rec)
+                order = self._move(session, order, OrderStatus.UNKNOWN, "重启恢复：委托状态不明，等待对账")
+                _sync(rec, order)
+                recovered.append(order.client_order_id)
 
-        if recovered:
-            self.session.commit()
+            if recovered:
+                session.commit()
         return recovered
 
     # ==================== 对账 ====================
@@ -507,30 +514,31 @@ class OrderService:
         """
         from app.models.trade import Trade
 
-        filled = self.session.execute(
-            select(OrderRecord).where(
-                OrderRecord.status.in_([OrderStatus.FILLED.value, OrderStatus.ARCHIVED.value])
-            )
-        ).scalars().all()
+        with self._session_ctx() as session:
+            filled = session.execute(
+                select(OrderRecord).where(
+                    OrderRecord.status.in_([OrderStatus.FILLED.value, OrderStatus.ARCHIVED.value])
+                )
+            ).scalars().all()
 
-        missing_trades: list[str] = []
-        for rec in filled:
-            marker = f"order:{rec.client_order_id}"
-            count = self.session.execute(
-                select(func.count(Trade.id)).where(Trade.note.like(f"%{marker}%"))
+            missing_trades: list[str] = []
+            for rec in filled:
+                marker = f"order:{rec.client_order_id}"
+                count = session.execute(
+                    select(func.count(Trade.id)).where(Trade.note.like(f"%{marker}%"))
+                ).scalar_one()
+                if count == 0:
+                    missing_trades.append(rec.client_order_id)
+
+            linked_trades = session.execute(
+                select(func.count(Trade.id)).where(Trade.note.like("order:%"))
             ).scalar_one()
-            if count == 0:
-                missing_trades.append(rec.client_order_id)
 
-        linked_trades = self.session.execute(
-            select(func.count(Trade.id)).where(Trade.note.like("order:%"))
-        ).scalar_one()
-
-        unknown = self.session.execute(
-            select(func.count(OrderRecord.id)).where(
-                OrderRecord.status == OrderStatus.UNKNOWN.value
-            )
-        ).scalar_one()
+            unknown = session.execute(
+                select(func.count(OrderRecord.id)).where(
+                    OrderRecord.status == OrderStatus.UNKNOWN.value
+                )
+            ).scalar_one()
 
         return {
             "filled_orders": len(filled),
@@ -542,22 +550,23 @@ class OrderService:
 
     # ==================== 内部 ====================
 
-    def _move(self, order: Order, dst: OrderStatus, reason: str = "") -> Order:
+    def _move(self, session: Session, order: Order, dst: OrderStatus, reason: str = "") -> Order:
         src = order.status
         transition(src, dst)
-        self._event(order.client_order_id, src, dst, reason)
+        self._event(session, order.client_order_id, src, dst, reason)
         order.status = dst
         order.updated_at = datetime.now()
         return order
 
     def _event(
         self,
+        session: Session,
         oid: str,
         src: Optional[OrderStatus],
         dst: OrderStatus,
         reason: str = "",
     ) -> None:
-        self.session.add(
+        session.add(
             OrderEventRecord(
                 client_order_id=oid,
                 from_status=src.value if src else None,
@@ -566,6 +575,6 @@ class OrderService:
             )
         )
 
-    def _persist(self, rec: OrderRecord, order: Order) -> None:
+    def _persist(self, session: Session, rec: OrderRecord, order: Order) -> None:
         _sync(rec, order)
-        self.session.commit()
+        session.commit()

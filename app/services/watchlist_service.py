@@ -1,11 +1,12 @@
 """自选股/收藏列表服务"""
 
-from typing import List
+from typing import List, Optional
 from datetime import datetime
 
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
-from app.db.database import get_session
+from app.db.database import managed_session
 from app.models.stock import Stock, normalize_stock_code
 
 
@@ -15,17 +16,11 @@ class WatchlistService:
     基于 Stock 模型的 is_watched 字段来管理收藏列表。
     """
 
-    def __init__(self):
-        self.session = get_session()
+    def __init__(self, session: Optional[Session] = None):
+        self._external_session = session
 
-    def _ensure_session(self):
-        """确保 session 处于可用状态（如果之前发生了事务回滚就重置）"""
-        try:
-            # 检测 session 是否处于无效状态
-            if not self.session.is_active:
-                self.session.rollback()
-        except Exception:
-            self.session.rollback()
+    def _session_ctx(self):
+        return managed_session(self._external_session)
 
     # ==================== 添加收藏 ====================
 
@@ -40,47 +35,46 @@ class WatchlistService:
             Stock 对象
         """
         stock_code = normalize_stock_code(stock_code)
-        self._ensure_session()
 
-        try:
-            # 检查是否已存在
-            stock = self.session.execute(
+        # 先检查是否已存在；不存在时先在会话外查名称，避免网络 I/O 期间占用写锁
+        with self._session_ctx() as session:
+            exists = session.execute(
+                select(Stock.code).where(Stock.code == stock_code)
+            ).scalar_one_or_none()
+
+        fetched_name = ""
+        if not exists:
+            try:
+                from app.data.stock_data_client import StockDataClient
+                client = StockDataClient()
+                quote_data = client.quote(stock_code)
+                fetched_name = quote_data.get(stock_code, {}).get("name", "")
+            except Exception:
+                pass
+
+        with self._session_ctx() as session:
+            stock = session.execute(
                 select(Stock).where(Stock.code == stock_code)
             ).scalar_one_or_none()
 
             if stock:
-                # 已存在，更新关注状态
                 stock.is_watched = True
                 if note:
                     stock.watch_note = note
                 stock.updated_at = datetime.now()
             else:
-                # 不存在，先查询名称再创建
-                stock_name = ""
-                market = Stock.parse_market(stock_code)
-                try:
-                    from app.data.stock_data_client import StockDataClient
-                    client = StockDataClient()
-                    quote_data = client.quote(stock_code)
-                    stock_name = quote_data.get(stock_code, {}).get("name", "")
-                except Exception:
-                    pass
-
                 stock = Stock(
                     code=stock_code,
-                    name=stock_name,
-                    market=market,
+                    name=fetched_name,
+                    market=Stock.parse_market(stock_code),
                     is_watched=True,
                     watch_note=note or None,
                 )
-                self.session.add(stock)
+                session.add(stock)
 
-            self.session.commit()
-            self.session.refresh(stock)
+            session.commit()
+            session.refresh(stock)
             return stock
-        except Exception:
-            self.session.rollback()
-            raise
 
     # ==================== 删除收藏 ====================
 
@@ -94,10 +88,9 @@ class WatchlistService:
             是否成功取消
         """
         stock_code = normalize_stock_code(stock_code)
-        self._ensure_session()
 
-        try:
-            stock = self.session.execute(
+        with self._session_ctx() as session:
+            stock = session.execute(
                 select(Stock).where(Stock.code == stock_code)
             ).scalar_one_or_none()
 
@@ -106,11 +99,8 @@ class WatchlistService:
 
             stock.is_watched = False
             stock.updated_at = datetime.now()
-            self.session.commit()
+            session.commit()
             return True
-        except Exception:
-            self.session.rollback()
-            raise
 
     # ==================== 查询收藏列表 ====================
 
@@ -120,18 +110,13 @@ class WatchlistService:
         Returns:
             自选股列表
         """
-        self._ensure_session()
-
-        try:
-            result = self.session.execute(
+        with self._session_ctx() as session:
+            result = session.execute(
                 select(Stock)
                 .where(Stock.is_watched == True)
                 .order_by(Stock.updated_at.desc())
             )
             return list(result.scalars().all())
-        except Exception:
-            self.session.rollback()
-            raise
 
     # ==================== 带行情的收藏列表 ====================
 
@@ -155,17 +140,14 @@ class WatchlistService:
         except Exception:
             pass
 
+        missing_names: dict[str, str] = {}
         result = []
         for s in stocks:
             q = quotes.get(s.code, {})
             # 如果名称为空，从行情数据补充
             name = s.name or q.get("name", "")
             if not s.name and name:
-                try:
-                    s.name = name
-                    self.session.commit()
-                except Exception:
-                    self.session.rollback()
+                missing_names[s.code] = name
 
             result.append({
                 "code": s.code,
@@ -184,6 +166,19 @@ class WatchlistService:
                 "added_at": s.updated_at,
             })
 
+        if missing_names:
+            try:
+                with self._session_ctx() as session:
+                    rows = session.execute(
+                        select(Stock).where(Stock.code.in_(list(missing_names)))
+                    ).scalars().all()
+                    for row in rows:
+                        if not row.name and row.code in missing_names:
+                            row.name = missing_names[row.code]
+                    session.commit()
+            except Exception:
+                pass
+
         return result
 
     # ==================== 更新备注 ====================
@@ -199,10 +194,9 @@ class WatchlistService:
             是否成功
         """
         stock_code = normalize_stock_code(stock_code)
-        self._ensure_session()
 
-        try:
-            stock = self.session.execute(
+        with self._session_ctx() as session:
+            stock = session.execute(
                 select(Stock).where(Stock.code == stock_code, Stock.is_watched == True)
             ).scalar_one_or_none()
 
@@ -211,8 +205,5 @@ class WatchlistService:
 
             stock.watch_note = note
             stock.updated_at = datetime.now()
-            self.session.commit()
+            session.commit()
             return True
-        except Exception:
-            self.session.rollback()
-            raise

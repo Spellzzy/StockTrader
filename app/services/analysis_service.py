@@ -8,7 +8,7 @@ import pandas as pd
 from sqlalchemy import select, and_
 from sqlalchemy.orm import Session
 
-from app.db.database import get_session
+from app.db.database import managed_session
 from app.models.trade import Trade
 
 
@@ -16,13 +16,10 @@ class AnalysisService:
     """交易统计分析服务"""
 
     def __init__(self, session: Optional[Session] = None):
-        self._session = session
+        self._external_session = session
 
-    @property
-    def session(self) -> Session:
-        if self._session is None:
-            self._session = get_session()
-        return self._session
+    def _session_ctx(self):
+        return managed_session(self._external_session)
 
     def get_trades_df(
         self,
@@ -42,7 +39,8 @@ class AnalysisService:
         if conditions:
             stmt = stmt.where(and_(*conditions))
 
-        trades = list(self.session.execute(stmt).scalars().all())
+        with self._session_ctx() as session:
+            trades = list(session.execute(stmt).scalars().all())
         if not trades:
             return pd.DataFrame()
 
