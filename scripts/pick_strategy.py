@@ -77,7 +77,30 @@ def main():
     p_tr.add_argument("--dry-run", action="store_true", help="只预览，不写状态文件")
     p_tr.add_argument("--since", default="", help="只登记该日期及之后的摘选记录")
 
+    p_race = sub.add_parser("race", help="多档策略 A/B 赛马排行与一键日结")
+    p_race.add_argument("--settle", action="store_true", help="执行全部赛马档位的登记与到期结算")
+    p_race.add_argument("--reset", action="store_true", help="重置全部赛马档位重新跟踪")
+    p_race.add_argument("--dry-run", action="store_true", help="预览结算结果，不写文件")
+    p_race.add_argument("--since", default="", help="只登记该日期及之后的摘选记录")
+    p_race.add_argument("--json", action="store_true", help="输出 JSON")
+
     args = parser.parse_args()
+    if args.mode == "race":
+        from app.services.pick_strategy_service import (
+            format_race_report,
+            load_race_summary,
+            track_race_profiles,
+        )
+
+        race = (
+            track_race_profiles(dry_run=args.dry_run, reset=args.reset, since=args.since)
+            if (args.settle or args.reset or args.dry_run)
+            else load_race_summary()
+        )
+        print(json.dumps(race, ensure_ascii=False, indent=2, default=str)
+              if args.json else format_race_report(race))
+        return
+
     svc = build_service(args)
 
     if args.mode == "backtest":

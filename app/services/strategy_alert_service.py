@@ -32,6 +32,15 @@ DEFAULT_ALERT_CONFIG = {
     "initial_cash": 100000.0,
     "lot_size": 100,
     "sell_limit_pct": 10.0,
+    "market_filter_ma": 20,
+    "benchmark_code": "sh000001",
+    "bear_position_scale": 0.0,
+}
+
+RISK_BADGES = {
+    "high": "🔴高危",
+    "medium": "🟡中危",
+    "low": "🟢低危",
 }
 
 WEEKDAYS = ("周一", "周二", "周三", "周四", "周五", "周六", "周日")
@@ -51,6 +60,11 @@ class StrategyAlertService:
         self.capital = float(cfg.get("initial_cash", 100000.0))
         self.lot_size = int(cfg.get("lot_size", 100))
         self.sell_limit_pct = float(cfg.get("sell_limit_pct", 10.0))
+        ma_raw = cfg.get("market_filter_ma")
+        self.market_filter_ma = int(ma_raw) if ma_raw is not None and int(ma_raw) > 0 else 20
+        self.benchmark_code = str(cfg.get("benchmark_code") or "sh000001").strip()
+        bear_raw = cfg.get("bear_position_scale", 0.0)
+        self.bear_position_scale = max(0.0, min(1.0, float(bear_raw if bear_raw is not None else 0.0)))
         self._scope = scope
         self._market = market
         self._calendar = calendar
@@ -201,12 +215,27 @@ class StrategyAlertService:
             })
             result["sell"].append(item)
 
-    def build(self, now: Optional[datetime] = None, attach_high_forecast: bool = False) -> dict:
+    def build(
+        self,
+        now: Optional[datetime] = None,
+        attach_high_forecast: bool = False,
+        attach_market_regime: bool = False,
+        attach_risk: bool = False,
+        enrich: bool = False,
+    ) -> dict:
         """生成当日操作清单（默认取当前时间）
 
         Args:
             attach_high_forecast: 是否为今日买入候选附带 HighForecastService 目标高点/止损参考
+            attach_market_regime: 是否检测基准指数 MA 强弱状态（大盘风控灯）
+            attach_risk: 是否对今日买入候选自动运行规则排雷
+            enrich: 一键开启上述全部三项决策增强（9:00 定时推送与 Web 操作台默认开启）
         """
+        if enrich:
+            attach_high_forecast = True
+            attach_market_regime = True
+            attach_risk = True
+
         now = now or datetime.now()
         today = now.date()
         result = {
@@ -217,6 +246,7 @@ class StrategyAlertService:
             "buy_signal_date": "",
             "sell_signal_date": "",
             "sell_entry_date": "",
+            "market_regime": None,
             "buy": [],
             "sell": [],
             "notes": [],
@@ -227,9 +257,86 @@ class StrategyAlertService:
         prev2_day = self._prev_trading_day(prev_day)
         self._build_buy(prev_day.isoformat(), result)
         self._build_sell(prev2_day.isoformat(), prev_day.isoformat(), result)
+        if attach_market_regime:
+            self._attach_market_regime(prev_day.isoformat(), result)
+        if attach_risk and result["buy"]:
+            self._attach_risk(result["buy"])
         if attach_high_forecast and result["buy"]:
             self._attach_high_forecast(result["buy"], now=now)
         return result
+
+    def _attach_market_regime(self, signal_day: str, result: dict) -> None:
+        """基于基准指数收盘 vs MA(N) 生成大盘风控信号灯（失败优雅降级，不阻断清单）"""
+        try:
+            probe = PickStrategyService(
+                config={
+                    "market_filter_ma": self.market_filter_ma,
+                    "benchmark_code": self.benchmark_code,
+                    "bear_position_scale": self.bear_position_scale,
+                },
+                scope=self.scope,
+                market=self.market,
+                calendar=self.calendar,
+            )
+            scale, info = probe._market_scale(signal_day)
+            info = info or {}
+            regime = info.get("regime", "unknown")
+            if regime == "bull":
+                advice = f"🟢 大盘强市（收盘站上 MA{self.market_filter_ma}），可按正常仓位执行"
+            elif regime == "bear":
+                if self.bear_position_scale <= 0:
+                    advice = (
+                        f"🔴 大盘弱市（收盘低于 MA{self.market_filter_ma}），"
+                        "按大盘过滤口径今日建议空仓观望、跳过新开仓"
+                    )
+                else:
+                    advice = (
+                        f"🟡 大盘弱市（收盘低于 MA{self.market_filter_ma}），"
+                        f"建议缩仓至 {int(self.bear_position_scale * 100)}% 仓位"
+                    )
+                if result.get("buy"):
+                    result["notes"].append(advice)
+            else:
+                advice = f"⚪ 基准指数 {self.benchmark_code} 在 {signal_day} 暂无 MA{self.market_filter_ma} 数据"
+
+            result["market_regime"] = {
+                "benchmark_code": self.benchmark_code,
+                "ma_period": self.market_filter_ma,
+                "signal_date": signal_day,
+                "regime": regime,
+                "bench_close": info.get("bench_close"),
+                "bench_ma": info.get("bench_ma"),
+                "position_scale": round(float(scale), 2),
+                "advice": advice,
+            }
+        except Exception as e:
+            logger.warning(f"附带大盘均线状态失败: {e}")
+
+    def _attach_risk(self, buy_items: list[dict]) -> None:
+        """对今日买入候选批量运行规则排雷（零 LLM，不阻断清单）"""
+        try:
+            from app.services.risk_screen_service import RiskScreenService
+
+            codes = [b["code"] for b in buy_items if b.get("code")]
+            names = {b["code"]: b.get("name", "") for b in buy_items if b.get("code")}
+            if not codes:
+                return
+            res = RiskScreenService(market=self.market).screen_many(
+                codes, names=names, use_llm=False
+            )
+            by_code = {it["code"]: it for it in (res.get("items") or [])}
+            for item in buy_items:
+                rk = by_code.get(item.get("code", ""))
+                if not rk:
+                    continue
+                lvl = rk.get("risk_level", "low")
+                item["risk_level"] = lvl
+                item["risk_score"] = rk.get("risk_score", 0)
+                item["risk_verdict"] = rk.get("verdict", "")
+                item["risk_badge"] = RISK_BADGES.get(lvl, "🟢低危")
+                item["risk_flags"] = [f.get("message", "") for f in (rk.get("flags") or [])[:3]]
+        except Exception as e:
+            logger.warning(f"附带候选股排雷失败: {e}")
 
     def _attach_high_forecast(self, buy_items: list[dict], now: Optional[datetime] = None) -> None:
         """为买入候选附带统计目标高点与止损参考（纯辅助，失败不阻断清单）"""
@@ -239,11 +346,14 @@ class StrategyAlertService:
         for item in buy_items:
             try:
                 fc = hf.forecast(item["code"], now=now)
-                targets = fc.get("targets") or []
-                t_map = {int(t.get("level") or 0): t.get("price") for t in targets}
-                item["target_p50"] = t_map.get(50)
-                item["target_p75"] = t_map.get(75)
-                item["stop_loss_ref"] = (fc.get("reference") or {}).get("stop_loss")
+                targets = fc.get("targets") or {}
+                if isinstance(targets, dict):
+                    item["target_p50"] = targets.get("p50")
+                    item["target_p75"] = targets.get("p75")
+                    item["target_p90"] = targets.get("p90")
+                item["buy_ref"] = fc.get("buy_ref")
+                item["sell_ref"] = fc.get("sell_ref")
+                item["stop_loss_ref"] = fc.get("stop_loss_ref")
             except Exception as e:
                 logger.debug(f"附带目标高点参考失败 {item.get('code')}: {e}")
 
@@ -368,8 +478,26 @@ class StrategyAlertService:
         }
 
 
+def build_alert_title(alert: dict) -> str:
+    """生成带风控标签的推送标题（手机弹窗一眼辨识强弱市与高危股）"""
+    day = date.fromisoformat(alert["date"]).strftime("%m-%d")
+    buy = alert.get("buy") or []
+    sell = alert.get("sell") or []
+    tags: list[str] = []
+    mr = alert.get("market_regime") or {}
+    if mr.get("regime") == "bear":
+        tags.append("弱市观望" if float(mr.get("position_scale") or 0) <= 0 else "弱市缩仓")
+    elif mr.get("regime") == "bull":
+        tags.append("强市")
+    high_cnt = sum(1 for b in buy if b.get("risk_level") == "high")
+    if high_cnt:
+        tags.append(f"高危{high_cnt}")
+    tag_str = (" · " + "/".join(tags)) if tags else ""
+    return f"📈 策略操作提醒 {day}{tag_str} · 买{len(buy)}/卖{len(sell)}"
+
+
 def build_alert_message(alert: dict) -> str:
-    """渲染 Markdown 推送正文"""
+    """渲染 Markdown 推送正文（支持大盘风控灯 + 候选排雷 + 目标高点/止损参考）"""
     day = date.fromisoformat(alert["date"])
     weekday = WEEKDAYS[day.weekday()]
     lines = [f"## 📈 策略操作提醒 · {alert['date']}（{weekday}）", ""]
@@ -377,24 +505,62 @@ def build_alert_message(alert: dict) -> str:
         lines.append("今天不是交易日，无操作。")
         return "\n".join(lines)
 
+    mr = alert.get("market_regime")
+    if mr:
+        lines += ["### 🚦 大盘风控灯", ""]
+        if mr.get("bench_close") is not None and mr.get("bench_ma") is not None:
+            lines.append(
+                f"- 基准 `{mr.get('benchmark_code', 'sh000001')}`（{mr.get('signal_date')}）："
+                f"收盘 **{mr['bench_close']:.2f}** vs MA{mr.get('ma_period', 20)} **{mr['bench_ma']:.2f}**"
+            )
+        lines.append(f"- 判定：**{mr.get('advice', '')}**")
+        lines.append("")
+
     gap = alert.get("max_gap_pct")
     buy = alert.get("buy") or []
     lines += [f"### 🟢 今日买入（{alert.get('buy_signal_date')} 收盘 5/5 全命中）", ""]
     if buy:
         gap_text = f"+{gap:g}%" if gap is not None else "不限"
+        has_risk = any(b.get("risk_level") for b in buy)
+        has_fc = any(b.get("target_p75") or b.get("stop_loss_ref") for b in buy)
         lines += [
             f"共 {len(buy)} 只，按参考资金 {alert['capital']:,.0f} 元等分；"
             f"开盘价高于买入限价则放弃。",
             "",
-            "| 代码 | 名称 | 昨收 | 买入限价(" + gap_text + ") | 参考股数 |",
-            "|---|---|---|---|---|",
         ]
+        headers = ["代码", "名称", "昨收", f"买入限价({gap_text})", "参考股数"]
+        if has_risk:
+            headers.append("排雷")
+        if has_fc:
+            headers.append("目标高点(P75)/止损参考")
+        lines.append("| " + " | ".join(headers) + " |")
+        lines.append("|" + "|".join(["---"] * len(headers)) + "|")
         for b in buy:
             limit = f"{b['buy_limit']:.2f}" if b.get("buy_limit") else "—"
-            lines.append(
-                f"| `{b['code']}` | {b['name']} | {b['signal_close']:.2f} | "
-                f"**{limit}** | {b.get('ref_shares', 0)} |"
-            )
+            row = [
+                f"`{b['code']}`",
+                str(b.get("name") or ""),
+                f"{b['signal_close']:.2f}",
+                f"**{limit}**",
+                str(b.get("ref_shares", 0)),
+            ]
+            if has_risk:
+                badge = b.get("risk_badge") or RISK_BADGES.get(b.get("risk_level") or "", "—")
+                row.append(f"{badge}({b.get('risk_score', 0)})" if b.get("risk_level") else "—")
+            if has_fc:
+                p75 = f"{b['target_p75']:.2f}" if b.get("target_p75") else "—"
+                sl = f"{b['stop_loss_ref']:.2f}" if b.get("stop_loss_ref") else "—"
+                row.append(f"{p75} / {sl}")
+            lines.append("| " + " | ".join(row) + " |")
+
+        risk_warnings = [
+            f"- `{b['code']}` {b.get('name', '')}（{b.get('risk_badge', '')}）：{'；'.join(b['risk_flags'])}"
+            for b in buy
+            if b.get("risk_flags")
+        ]
+        if risk_warnings:
+            lines += ["", "**⚠️ 候选排雷提示：**"] + risk_warnings
+
         lines += [
             "",
             "买入方式：9:15-9:25 集合竞价挂限价买单（价格不超过买入限价），"

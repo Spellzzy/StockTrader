@@ -55,12 +55,18 @@ def main():
     parser.add_argument("--force", action="store_true", help="非交易日也执行")
     parser.add_argument("--capital", type=float, default=None,
                         help="参考资金（默认取配置 pick_strategy.initial_cash / 100000）")
+    parser.add_argument("--basic", action="store_true",
+                        help="基础模式：跳过大盘 MA20 风控灯、候选排雷与目标高点附带信息")
     args = parser.parse_args()
 
     logger = setup_logging()
     try:
         from app.db.database import init_db
-        from app.services.strategy_alert_service import StrategyAlertService, build_alert_message
+        from app.services.strategy_alert_service import (
+            StrategyAlertService,
+            build_alert_message,
+            build_alert_title,
+        )
 
         init_db()
         config = {}
@@ -72,7 +78,7 @@ def main():
             logger.info("今天不是交易日，跳过。使用 --force 强制执行")
             return
 
-        alert = svc.build()
+        alert = svc.build(enrich=not args.basic)
         message = build_alert_message(alert)
         print(message)
 
@@ -87,8 +93,7 @@ def main():
             logger.warning("推送未启用或没有可用渠道，请检查 config.yaml / .env 的 notification 配置")
             return
 
-        day = datetime.strptime(alert["date"], "%Y-%m-%d").strftime("%m-%d")
-        title = f"📈 策略操作提醒 {day} · 买{len(alert['buy'])}/卖{len(alert['sell'])}"
+        title = build_alert_title(alert)
         results = notifier.notify(
             title=title,
             content=message,

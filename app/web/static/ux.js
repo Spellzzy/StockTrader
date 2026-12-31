@@ -17,7 +17,7 @@
      /api/predict/train/status（训练轮询）和 /api/predict/model-status
      也当成慢任务，导致轮询每 1.5s 都命中缓存、提示刷屏且状态永不更新。 */
   const CACHE_PATHS = /^\/api\/(?:backtest\/(?:run|compare)|lab\/(?:signals|optimize)|predict)(?:\?|$)/;
-  const SLOW_TIMEOUT_PATHS = /^\/api\/pick-strategy\/(?:backtest|compare|risk-check)(?:\?|$)/;
+  const SLOW_TIMEOUT_PATHS = /^\/api\/(?:pick-strategy\/(?:backtest|compare|risk-check|alert)|write\/pick-strategy\/race-settle)(?:\?|$)/;
   const PICKER_IDS = [
     'wl-code', 'codes', 'kline-code', 'bt-code', 'lab-code',
     'pos-code', 'w-code', 'a-code', 'p-code',

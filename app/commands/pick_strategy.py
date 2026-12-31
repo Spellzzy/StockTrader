@@ -111,31 +111,33 @@ def register_pick_strategy_commands(app: typer.Typer):
         else:
             console.print(format_track_report(result))
 
-    @app.command("pick-alert", help="生成今日 9:00 策略买卖操作清单（可选推送 / 生成人工挂单草稿）")
+    @app.command("pick-alert", help="生成今日 9:00 策略决策清单（大盘MA20灯 + 排雷 + 目标高点/止损）")
     def pick_alert(
         capital: Optional[float] = typer.Option(None, "--capital", help="参考资金（默认用配置）"),
-        attach_high: bool = typer.Option(False, "--high", help="附带 HighForecast 目标高点与止损参考"),
+        basic: bool = typer.Option(False, "--basic", help="基础模式：跳过大盘灯/排雷/目标高点增强"),
         drafts: bool = typer.Option(False, "--drafts", help="同时生成 ManualBroker 人工挂单草稿（dry-run）"),
         push: bool = typer.Option(False, "--push", help="生成后同时通过已启用渠道推送"),
         as_json: bool = typer.Option(False, "--json", help="输出 JSON"),
     ):
-        from datetime import datetime
-
         from app.db.database import init_db
-        from app.services.strategy_alert_service import StrategyAlertService, build_alert_message
+        from app.services.strategy_alert_service import (
+            StrategyAlertService,
+            build_alert_message,
+            build_alert_title,
+        )
 
         init_db()
         cfg = {}
         if capital is not None:
             cfg["initial_cash"] = capital
         svc = StrategyAlertService(config=cfg)
-        alert = svc.build(attach_high_forecast=attach_high)
+        alert = svc.build(enrich=not basic)
         msg = build_alert_message(alert)
         draft_res = svc.create_drafts_from_alert(alert) if drafts else None
 
         if as_json:
             typer.echo(json.dumps(
-                {**alert, "markdown": msg, "drafts": draft_res},
+                {**alert, "title": build_alert_title(alert), "markdown": msg, "drafts": draft_res},
                 ensure_ascii=False, indent=2, default=str,
             ))
         else:
@@ -153,8 +155,7 @@ def register_pick_strategy_commands(app: typer.Typer):
             if not notifier.is_enabled:
                 console.print("[yellow]推送未启用或没有可用渠道[/yellow]")
                 return
-            day = datetime.strptime(alert["date"], "%Y-%m-%d").strftime("%m-%d")
-            title = f"📈 策略操作提醒 {day} · 买{len(alert['buy'])}/卖{len(alert['sell'])}"
+            title = build_alert_title(alert)
             for ch_name, success, err in notifier.notify(
                 title=title, content=msg, level=NotificationLevel.INFO, raw_content=True
             ) or []:
@@ -162,6 +163,32 @@ def register_pick_strategy_commands(app: typer.Typer):
                     console.print(f"[green]✅ {ch_name} 推送成功[/green]")
                 else:
                     console.print(f"[red]❌ {ch_name} 推送失败: {err}[/red]")
+
+    @app.command("pick-race", help="5/5 策略多档 A/B 赛马排行与一键日结（default / ma20 / t3_sl5）")
+    def pick_race(
+        settle: bool = typer.Option(False, "--settle", help="立即执行全部赛马档位的登记与结算"),
+        reset: bool = typer.Option(False, "--reset", help="重置全部赛马档位重新跟踪"),
+        dry_run: bool = typer.Option(False, "--dry-run", help="只预览结算结果，不写状态文件"),
+        since: str = typer.Option("", "--since", help="只登记该日期及之后的记录（YYYY-MM-DD）"),
+        as_json: bool = typer.Option(False, "--json", help="输出 JSON"),
+    ):
+        from app.db.database import init_db
+        from app.services.pick_strategy_service import (
+            format_race_report,
+            load_race_summary,
+            track_race_profiles,
+        )
+
+        init_db()
+        race = (
+            track_race_profiles(dry_run=dry_run, reset=reset, since=since)
+            if (settle or reset or dry_run)
+            else load_race_summary()
+        )
+        if as_json:
+            typer.echo(json.dumps(race, ensure_ascii=False, indent=2, default=str))
+        else:
+            console.print(format_race_report(race))
 
     @app.command("pick-reconcile", help="实盘 vs 模拟盘执行偏差复盘（捕获率与滑点）")
     def pick_reconcile(

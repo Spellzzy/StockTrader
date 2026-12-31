@@ -324,6 +324,11 @@ pick_strategy:
   benchmark_code: "sh000001" # 大盘过滤参考指数
   bear_position_scale: 0.0   # 弱市仓位比例（0.0=空仓观望，0.5=半仓）
   profile: "default"         # 模拟盘配置档（多参数并行跟踪时可设为 t3_sl5 等）
+  # 每日 15:30 收盘版自动并行结算的 A/B 赛马档位（不配置时默认跑 default / ma20 / t3_sl5 三档）
+  # race_profiles:
+  #   - { profile: "default", label: "基准 T+2 开盘卖", hold_days: 1, max_gap_pct: 3.0 }
+  #   - { profile: "ma20", label: "大盘 MA20 过滤 (弱市空仓)", hold_days: 1, max_gap_pct: 3.0, market_filter_ma: 20, bear_position_scale: 0.0 }
+  #   - { profile: "t3_sl5", label: "持仓 T+3 + 止损5%/止盈8%", hold_days: 2, max_gap_pct: 3.0, stop_loss_pct: 5.0, take_profit_pct: 8.0 }
 
 # ── 今日目标最高价（统计分位数口径，不训练模型） ──
 # 用法: stock-ai target-high sh600519 / Web「AI 预测」页自动展示

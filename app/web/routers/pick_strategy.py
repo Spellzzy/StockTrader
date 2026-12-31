@@ -50,6 +50,11 @@ class PickStrategyDraftsWrite(WriteBase):
     include_sell: bool = True
 
 
+class PickStrategyRaceSettleWrite(WriteBase):
+    reset: bool = False
+    since: str = ""
+
+
 @router.get("/api/pick-strategy/summary")
 async def pick_strategy_summary(profile: str = Query("default", max_length=32)) -> dict:
     """只读返回当前策略模拟盘状态（不触发网络请求，页面切换秒开）"""
@@ -100,9 +105,14 @@ async def pick_strategy_alert(
     capital: float | None = Query(None, ge=1000.0, le=100_000_000.0),
     max_gap: float | None = Query(None, ge=0.0, le=20.0),
     attach_high: bool = Query(False),
+    enrich: bool = Query(False),
 ) -> dict:
-    """生成今日 9:00 策略买卖操作清单"""
-    from app.services.strategy_alert_service import StrategyAlertService, build_alert_message
+    """生成今日 9:00 策略买卖操作清单（enrich=true 开启大盘MA20灯+候选排雷+目标高点/止损参考）"""
+    from app.services.strategy_alert_service import (
+        StrategyAlertService,
+        build_alert_message,
+        build_alert_title,
+    )
 
     def collect() -> dict:
         cfg = {}
@@ -111,13 +121,27 @@ async def pick_strategy_alert(
         if max_gap is not None:
             cfg["max_gap_pct"] = max_gap
         svc = StrategyAlertService(config=cfg)
-        alert = svc.build(attach_high_forecast=True) if attach_high else svc.build()
+        if enrich:
+            alert = svc.build(enrich=True)
+        elif attach_high:
+            alert = svc.build(attach_high_forecast=True)
+        else:
+            alert = svc.build()
         return {
             **alert,
+            "title": build_alert_title(alert),
             "markdown": build_alert_message(alert),
         }
 
     return ok(await run_in_threadpool(collect))
+
+
+@router.get("/api/pick-strategy/race")
+async def pick_strategy_race() -> dict:
+    """只读返回全部 A/B 赛马档位的模拟盘排行榜与叠加净值曲线（零网络请求，秒开）"""
+    from app.services.pick_strategy_service import load_race_summary
+
+    return ok(await run_in_threadpool(load_race_summary))
 
 
 @router.post("/api/pick-strategy/backtest")
@@ -248,3 +272,14 @@ async def pick_strategy_drafts(req: PickStrategyDraftsWrite) -> dict:
         return svc.create_drafts_from_alert(alert, include_sell=req.include_sell)
 
     return await run_write(req, "pick-strategy-drafts", execute)
+
+
+@router.post("/api/write/pick-strategy/race-settle")
+async def pick_strategy_race_settle(req: PickStrategyRaceSettleWrite) -> dict:
+    """一键并行结算全部 A/B 赛马档位（confirm + 幂等）"""
+    from app.services.pick_strategy_service import track_race_profiles
+
+    def execute() -> dict:
+        return track_race_profiles(dry_run=False, reset=req.reset, since=req.since)
+
+    return await run_write(req, "pick-strategy-race-settle", execute)

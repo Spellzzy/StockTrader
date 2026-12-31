@@ -164,6 +164,8 @@ def main():
     parser.add_argument("--history", action="store_true", help="只查看历史记录")
     parser.add_argument("--history-limit", type=int, default=20, help="历史记录条数")
     parser.add_argument("--report-dir", default="", help="报告输出目录")
+    parser.add_argument("--no-race", action="store_true",
+                        help="收盘版跑完后不自动结算 5/5 多档策略 A/B 赛马")
     args = parser.parse_args()
 
     logger = setup_logging()
@@ -221,6 +223,27 @@ def main():
             return
 
         message = build_message(reviews, pick)
+
+        # 收盘版（15:30）摘选完成后自动幂等结算 5/5 多档策略 A/B 赛马，并附在推送摘要末尾
+        if slot == "pm" and not args.dry_run and not args.no_race:
+            try:
+                from app.services.pick_strategy_service import (
+                    format_race_report,
+                    track_race_profiles,
+                )
+
+                race = track_race_profiles(dry_run=False)
+                for row in race.get("leaderboard") or []:
+                    logger.info(
+                        f"A/B 赛马 [{row['profile']}] {row['label']}: "
+                        f"权益 {row['final_equity']:,.2f} ({row['total_return_pct']:+.2f}%) "
+                        f"新增成交 {row['new_trades_count']} 笔"
+                    )
+                if race.get("leaderboard"):
+                    message = message + "\n\n" + format_race_report(race)
+            except Exception as e:
+                logger.warning(f"多档策略 A/B 赛马日结失败（不影响每日摘选主流程）: {e}")
+
         print(message)
 
         if args.dry_run:

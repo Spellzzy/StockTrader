@@ -1368,9 +1368,29 @@ globalThis.fetch = async (url) => {
     return { ok: true, json: async () => ({ ok: true, data: {
       date: "2026-12-30", is_trading_day: true, capital: 100000,
       buy_signal_date: "2026-12-29", sell_entry_date: "2026-12-29",
-      buy: [{ code: "sh600519", name: "贵州茅台", signal_close: 10.0, buy_limit: 10.3, ref_shares: 9700 }],
+      market_regime: {
+        benchmark_code: "sh000001", ma_period: 20, signal_date: "2026-12-29",
+        regime: "bear", bench_close: 3250.5, bench_ma: 3320.1, position_scale: 0,
+        advice: "🔴 大盘弱市（收盘低于 MA20），按大盘过滤口径今日建议空仓观望",
+      },
+      buy: [{ code: "sh600519", name: "贵州茅台", signal_close: 10.0, buy_limit: 10.3, ref_shares: 9700,
+        risk_level: "low", risk_score: 0, risk_flags: [], target_p75: 10.65, stop_loss_ref: 9.52 }],
       sell: [{ code: "sz000001", name: "平安银行", entry_open: 11.0, prev_close: 11.2, sell_hint: 10.08 }],
       notes: [],
+    } }) };
+  }
+  if (u.startsWith("/api/pick-strategy/race")) {
+    return { ok: true, json: async () => ({ ok: true, data: {
+      leaderboard: [
+        { profile: "ma20", label: "大盘 MA20 过滤", state_exists: true, final_equity: 104120,
+          total_return_pct: 4.12, max_drawdown_pct: -3.8, win_rate: 62.9, trade_count: 35, pending_count: 0 },
+        { profile: "default", label: "基准 T+2 开盘卖", state_exists: true, final_equity: 88910,
+          total_return_pct: -11.09, max_drawdown_pct: -18.15, win_rate: 58.5, trade_count: 41, pending_count: 1 },
+      ],
+      series: [
+        { profile: "ma20", name: "大盘 MA20 过滤", points: [{ date: "2026-12-20", return_pct: 2.1 }, { date: "2026-12-25", return_pct: 4.12 }] },
+        { profile: "default", name: "基准 T+2 开盘卖", points: [{ date: "2026-12-20", return_pct: 1.5 }, { date: "2026-12-25", return_pct: -11.09 }] },
+      ],
     } }) };
   }
   if (u.startsWith("/api/ops/health")) {
@@ -1439,6 +1459,15 @@ if (!document.getElementById("ps-equity-chart").innerHTML.includes("<svg")) {
 }
 if (!psBuyTbody.innerHTML.includes("sh600519")) {
   throw new Error("今日买入清单未渲染 sh600519");
+}
+if (!psBuyTbody.innerHTML.includes("低危") || !psBuyTbody.innerHTML.includes("10.65")) {
+  throw new Error("今日买入清单未渲染内联排雷标签与目标P75/止损参考");
+}
+if (!document.getElementById("ps-regime-banner").innerHTML.includes("MA20")) {
+  throw new Error("9:00 操作台未渲染大盘 MA20 风控信号灯");
+}
+if (!document.getElementById("ps-race-chart").innerHTML.includes("<svg")) {
+  throw new Error("多档策略 A/B 赛马榜未渲染净值叠加曲线");
 }
 psBuyTable.dispatchEvent({
   type: "click",

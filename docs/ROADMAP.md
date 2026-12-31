@@ -83,6 +83,7 @@
 | 运维自动化与工程收口（v0.3.x） | ✅ | 模型周度增量补训 `ModelSyncService` + `scripts/scheduled_model_sync.py` + `stock-ai model-sync`；全 A 预筛批次失败重试；Web 运维后台任务管理器（补跑摘选 / 补训模型 / 测试推送 / 日志末尾查看）；收紧 `ruff` 规则（F/E9/W/C4/B）；TUI 标记维护冻结；补齐 `pool_loader` / `model_sync` / `ops` 单测 |
 | 策略纵深、排雷与半自动挂单桥接（v0.4.0） | ✅ | `PickStrategyService` 支持 `hold_days`、严格遵循 A 股 T+1 的止损/止盈、`market_filter_ma` 大盘均线仓位过滤、多配置档并行跟踪、`compare_profiles()` 多方案对比、`reconcile_real_trades()` 实盘滑点/捕获率复盘；新增候选股排雷引擎 `RiskScreenService`（零 LLM 规则基线 + 可选 LLM 复核、`stock-ai risk-check`）；9:00 清单一键生成 `ManualBroker` 人工挂单草稿（强制 `dry_run=True`） |
 | 离线交互图表与 Web 体验升级（v0.5.0） | ✅ | 新增零 CDN 离线交互图表模块 `app/web/static/charts.js`（OHLC 蜡烛图 + MA5/10/20 + 成交量 + 窗口缩放 + 十字光标 + 多曲线叠加对比）；升级「行情」「5/5 策略」「设置运维」三大页面；`scripts/js_smoke.mjs` 扩展至 8 脚本全链路断言 |
+| 9:00 决策完全体与多档 A/B 赛马（v0.6.0） | ✅ | 9:00 定时提醒与 Web 操作台自动附带大盘 MA20 强弱信号灯 + 候选股规则排雷红黄绿灯 + `HighForecast` 目标高点/止损参考（推送标题同步标明强/弱市与高危数）；新增 `default` / `ma20` / `t3_sl5` 三档 A/B 赛马引擎（`stock-ai pick-race`、15:30 收盘版自动并行日结、Web 赛马榜与多档叠加净值曲线） |
 | 执行层 / 订单编排（阶段 0+1） | ⏸ **已实现，冻结不开放** | 代码与测试保留，CLI 入口由 `features.order_enabled=false` 关闭；9:00 策略草稿桥接仅使用 `ManualBroker` 的 `dry_run=True` 人工草稿模式 |
 | QMT / Ptrade 真实通道（阶段 3） | ⬜ 未做 | 需券商量化权限与测试环境，未经验证不接 |
 

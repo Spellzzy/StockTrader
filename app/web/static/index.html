@@ -502,12 +502,13 @@
         <button id="ps-risk-btn" class="btn ghost">🛡️ 一键排雷</button>
         <span id="ps-alert-hint" class="dim"></span>
       </div>
+      <div id="ps-regime-banner" class="regime-banner hidden"></div>
       <div id="ps-risk-result" class="hidden"></div>
       <div class="two-col">
         <div>
           <div class="section-head"><h3>🟢 今日买入清单</h3><span id="ps-buy-sub" class="dim"></span></div>
           <div class="table-wrap"><table id="ps-buy-table">
-            <thead><tr><th>代码</th><th>名称</th><th class="num">昨收</th><th class="num">买入限价</th><th class="num">参考股数</th><th>操作</th></tr></thead>
+            <thead><tr><th>代码</th><th>名称</th><th class="num">昨收</th><th class="num">买入限价</th><th class="num">参考股数</th><th>排雷</th><th class="num">目标P75/止损</th><th>操作</th></tr></thead>
             <tbody></tbody></table></div>
         </div>
         <div>
@@ -526,7 +527,23 @@
         </div>
       </div>
 
-      <div class="section-head"><h2>模拟盘策略跟踪</h2><span id="ps-updated" class="dim"></span></div>
+      <div class="section-head"><h2>🏁 多档策略 A/B 赛马榜</h2><span id="ps-race-meta" class="dim">每日 15:30 收盘版自动并行结算多套档位，沉淀样本外真金验证</span></div>
+      <div class="result-box">
+        <label class="confirm" data-gate="ps-race-settle-btn"><input id="ps-race-confirm" type="checkbox"> 确认一键并行结算全部赛马档位（default / ma20 / t3_sl5，幂等落盘）</label>
+        <div class="toolbar">
+          <button id="ps-race-settle-btn" class="btn primary">🏁 一键结算全部赛马档位</button>
+          <span id="ps-race-hint" class="dim"></span>
+        </div>
+      </div>
+      <div class="result-box">
+        <h3>多档模拟盘净值收益率叠加曲线（点击图例单独显隐）</h3>
+        <div id="ps-race-chart" class="chart"><span class="dim">点击「一键结算全部赛马档位」初始化多档并行跟踪</span></div>
+      </div>
+      <div class="table-wrap"><table id="ps-race-table">
+        <thead><tr><th>排名</th><th>档位</th><th>策略口径</th><th class="num">最新权益</th><th class="num">累计收益</th><th class="num">最大回撤</th><th class="num">胜率</th><th class="num">成交</th><th class="num">待结算</th><th>操作</th></tr></thead>
+        <tbody></tbody></table></div>
+
+      <div class="section-head"><h2>模拟盘策略跟踪（单档明细）</h2><span id="ps-updated" class="dim"></span></div>
       <div id="ps-cards" class="cards"></div>
       <div class="result-box">
         <label class="confirm" data-gate="ps-track-btn"><input id="ps-track-confirm" type="checkbox"> 确认执行模拟盘登记与到期结算（幂等，写入 pick_strategy_account.json）</label>

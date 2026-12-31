@@ -78,12 +78,37 @@
     return (sel && sel.value) ? sel.value : 'default';
   }
 
+  function riskTag(level, score, flags) {
+    if (!level) return '<span class="dim">—</span>';
+    const title = (flags && flags.length) ? esc(flags.join('；')) : '规则全部放行';
+    if (level === 'high') return `<span class="tag bad" title="${title}">高危 ${fmt(score, 0)}</span>`;
+    if (level === 'medium') return `<span class="tag warn" title="${title}">中危 ${fmt(score, 0)}</span>`;
+    return `<span class="tag good" title="${title}">低危 ${fmt(score, 0)}</span>`;
+  }
+
   function renderAlert(a) {
     const meta = $('#ps-alert-meta');
     if (meta) {
       meta.textContent = a.is_trading_day
         ? `${a.date} · 买 ${a.buy.length} / 卖 ${a.sell.length} · 参考资金 ${fmt(a.capital, 0)} 元`
         : `${a.date} 非交易日，今日无操作`;
+    }
+    const banner = $('#ps-regime-banner');
+    if (banner) {
+      const mr = a.market_regime;
+      if (mr && mr.advice) {
+        const regCls = mr.regime === 'bull' ? 'bull' : (mr.regime === 'bear' ? 'bear' : '');
+        const nums = (mr.bench_close != null && mr.bench_ma != null)
+          ? `${esc(mr.benchmark_code || 'sh000001')}（${esc(mr.signal_date || '')}）：收盘 ${finite(mr.bench_close)} vs MA${esc(mr.ma_period || 20)} ${finite(mr.bench_ma)}`
+          : '';
+        banner.className = `regime-banner ${regCls}`.trim();
+        banner.innerHTML = `<strong>${esc(mr.advice)}</strong>` +
+          (nums ? `<span class="regime-nums">${nums}</span>` : '');
+        banner.classList.remove('hidden');
+      } else {
+        banner.classList.add('hidden');
+        banner.innerHTML = '';
+      }
     }
     if ($('#ps-buy-sub')) {
       $('#ps-buy-sub').textContent = a.buy_signal_date ? `信号日 ${a.buy_signal_date}` : '';
@@ -92,18 +117,25 @@
       $('#ps-sell-sub').textContent = a.sell_entry_date ? `买入日 ${a.sell_entry_date}` : '';
     }
 
-    const buyRows = (a.buy || []).map(b => `<tr class="clickable" data-code="${esc(b.code)}">
-      <td>${esc(b.code)}</td>
-      <td>${esc(b.name || '')}</td>
-      <td class="num">${finite(b.signal_close)}</td>
-      <td class="num up"><strong>${b.buy_limit ? finite(b.buy_limit) : '-'}</strong></td>
-      <td class="num">${fmt(b.ref_shares, 0)}</td>
-      <td><button type="button" class="btn ghost" data-prefill="buy"
-        data-code="${esc(b.code)}" data-name="${esc(b.name || '')}"
-        data-price="${esc(b.buy_limit || b.signal_close || '')}"
-        data-qty="${esc(b.ref_shares || 100)}">去录入</button></td>
-    </tr>`).join('');
-    tableRows($('#ps-buy-table'), buyRows, 6, a.is_trading_day ? '今日无 5/5 买入信号' : '今日非交易日');
+    const buyRows = (a.buy || []).map(b => {
+      const p75 = b.target_p75 ? finite(b.target_p75) : '-';
+      const sl = b.stop_loss_ref ? finite(b.stop_loss_ref) : '-';
+      const fcCell = (b.target_p75 || b.stop_loss_ref) ? `${p75} / ${sl}` : '<span class="dim">—</span>';
+      return `<tr class="clickable" data-code="${esc(b.code)}">
+        <td>${esc(b.code)}</td>
+        <td>${esc(b.name || '')}</td>
+        <td class="num">${finite(b.signal_close)}</td>
+        <td class="num up"><strong>${b.buy_limit ? finite(b.buy_limit) : '-'}</strong></td>
+        <td class="num">${fmt(b.ref_shares, 0)}</td>
+        <td>${riskTag(b.risk_level, b.risk_score, b.risk_flags)}</td>
+        <td class="num">${fcCell}</td>
+        <td><button type="button" class="btn ghost" data-prefill="buy"
+          data-code="${esc(b.code)}" data-name="${esc(b.name || '')}"
+          data-price="${esc(b.buy_limit || b.signal_close || '')}"
+          data-qty="${esc(b.ref_shares || 100)}">去录入</button></td>
+      </tr>`;
+    }).join('');
+    tableRows($('#ps-buy-table'), buyRows, 8, a.is_trading_day ? '今日无 5/5 买入信号' : '今日非交易日');
 
     const sellRows = (a.sell || []).map(s => `<tr class="clickable" data-code="${esc(s.code)}">
       <td>${esc(s.code)}</td>
@@ -222,23 +254,95 @@
     tableRows($('#ps-reconcile-table'), rows, 11, '暂无可对比记录（录入真实交易后自动匹配）');
   }
 
+  function renderRace(race) {
+    const board = (race && race.leaderboard) || [];
+    const medals = { 1: '🥇', 2: '🥈', 3: '🥉' };
+    const rows = board.map((r, idx) => `<tr>
+      <td>${medals[idx + 1] || (idx + 1)}</td>
+      <td><code>${esc(r.profile)}</code></td>
+      <td><strong>${esc(r.label || r.profile)}</strong>${r.state_exists ? '' : ' <span class="tag">待初始化</span>'}</td>
+      <td class="num">${fmt(r.final_equity)}</td>
+      <td class="num ${cls(r.total_return_pct)}"><strong>${signed(r.total_return_pct)}%</strong></td>
+      <td class="num down">${finite(r.max_drawdown_pct, 2)}%</td>
+      <td class="num">${finite(r.win_rate, 1)}%</td>
+      <td class="num">${fmt(r.trade_count, 0)}</td>
+      <td class="num">${fmt(r.pending_count, 0)}</td>
+      <td><button type="button" class="btn ghost" data-race-profile="${esc(r.profile)}">切换查看</button></td>
+    </tr>`).join('');
+    tableRows($('#ps-race-table'), rows, 10, '暂无赛马档位数据');
+
+    const chartEl = $('#ps-race-chart');
+    if (chartEl && window.STCharts && typeof window.STCharts.renderMultiLine === 'function') {
+      const seriesWithInit = ((race && race.series) || [])
+        .filter(s => Array.isArray(s.points) && s.points.length >= 1)
+        .map(s => ({
+          name: s.name,
+          points: [{ date: '初始', return_pct: 0, equity: 100000 }].concat(s.points),
+        }));
+      if (seriesWithInit.length) {
+        window.STCharts.renderMultiLine(chartEl, seriesWithInit, {
+          valueField: 'return_pct',
+          unit: '%',
+          height: 230,
+          label: '多档策略模拟盘赛马曲线',
+        });
+      } else {
+        chartEl.innerHTML = '<span class="dim">点击「一键结算全部赛马档位」初始化多档模拟盘净值曲线</span>';
+      }
+    }
+  }
+
   async function loadPickStrategy() {
     clearError();
     if ($('#ps-alert-hint')) $('#ps-alert-hint').textContent = '加载中…';
     const prof = encodeURIComponent(currentProfile());
     try {
-      const [summary, alert, reconcile] = await Promise.all([
+      const [summary, alert, reconcile, race] = await Promise.all([
         api('/api/pick-strategy/summary?profile=' + prof),
-        api('/api/pick-strategy/alert'),
+        api('/api/pick-strategy/alert?enrich=true'),
         api('/api/pick-strategy/reconcile?profile=' + prof).catch(() => null),
+        api('/api/pick-strategy/race').catch(() => null),
       ]);
       renderSummary(summary);
       renderAlert(alert);
       if (reconcile) renderReconcile(reconcile);
+      if (race) renderRace(race);
       if ($('#ps-alert-hint')) $('#ps-alert-hint').textContent = '';
     } catch (e) {
       if ($('#ps-alert-hint')) $('#ps-alert-hint').textContent = '加载失败：' + String(e.message || e);
       showError(String(e.message || e));
+    }
+  }
+
+  async function runRaceSettle() {
+    const btn = $('#ps-race-settle-btn');
+    clearError();
+    if (!$('#ps-race-confirm').checked) {
+      showError('请先勾选「确认一键并行结算全部赛马档位」');
+      return;
+    }
+    const orig = btn.textContent;
+    btn.disabled = true; btn.textContent = '赛马结算中…';
+    if ($('#ps-race-hint')) $('#ps-race-hint').textContent = '正在并行结算全部赛马档位…';
+    try {
+      const res = await post('/api/write/pick-strategy/race-settle', {
+        confirm: true,
+        client_id: clientId(btn),
+      });
+      delete btn.dataset.cid;
+      $('#ps-race-confirm').checked = false;
+      const r = res.result || {};
+      if ($('#ps-race-hint')) {
+        $('#ps-race-hint').textContent =
+          `赛马结算完成：共 ${(r.leaderboard || []).length} 档 · 本次新增成交 ${fmt(r.new_trades_total, 0)} 笔`;
+      }
+      await loadPickStrategy();
+    } catch (e) {
+      if ($('#ps-race-hint')) $('#ps-race-hint').textContent = '赛马结算失败';
+      showError(String(e.message || e));
+    } finally {
+      btn.disabled = false; btn.textContent = orig;
+      if (ST.syncConfirmGates) ST.syncConfirmGates();
     }
   }
 
@@ -477,6 +581,18 @@
   if ($('#ps-risk-btn')) $('#ps-risk-btn').addEventListener('click', runRiskCheck);
   if ($('#ps-draft-btn')) $('#ps-draft-btn').addEventListener('click', runGenerateDrafts);
   if ($('#ps-track-btn')) $('#ps-track-btn').addEventListener('click', runTrack);
+  if ($('#ps-race-settle-btn')) $('#ps-race-settle-btn').addEventListener('click', runRaceSettle);
+  if ($('#ps-race-table')) {
+    $('#ps-race-table').addEventListener('click', e => {
+      const btn = e.target && e.target.closest && e.target.closest('button[data-race-profile]');
+      if (!btn) return;
+      const sel = $('#ps-profile');
+      if (sel) {
+        sel.value = btn.dataset.raceProfile;
+        loadPickStrategy();
+      }
+    });
+  }
   if ($('#ps-bt-run')) $('#ps-bt-run').addEventListener('click', runBacktestSingle);
   if ($('#ps-bt-compare')) $('#ps-bt-compare').addEventListener('click', runMultiCompare);
   if ($('#ps-buy-table')) $('#ps-buy-table').addEventListener('click', handlePrefillClick);

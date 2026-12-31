@@ -91,6 +91,38 @@ DEFAULT_COMPARE_PRESETS = [
 ]
 
 
+DEFAULT_RACE_PROFILES = [
+    {
+        "profile": "default",
+        "label": "基准 T+2 开盘卖",
+        "slot": "pm",
+        "require_full_match": True,
+        "max_gap_pct": 3.0,
+        "hold_days": 1,
+    },
+    {
+        "profile": "ma20",
+        "label": "大盘 MA20 过滤 (弱市空仓)",
+        "slot": "pm",
+        "require_full_match": True,
+        "max_gap_pct": 3.0,
+        "hold_days": 1,
+        "market_filter_ma": 20,
+        "bear_position_scale": 0.0,
+    },
+    {
+        "profile": "t3_sl5",
+        "label": "持仓 T+3 + 止损5%/止盈8%",
+        "slot": "pm",
+        "require_full_match": True,
+        "max_gap_pct": 3.0,
+        "hold_days": 2,
+        "stop_loss_pct": 5.0,
+        "take_profit_pct": 8.0,
+    },
+]
+
+
 def _sanitize_profile(name: Optional[str]) -> str:
     raw = str(name or "default").strip().lower()
     if not raw or raw == "default":
@@ -975,19 +1007,205 @@ class PickStrategyService:
         }
 
 
+def get_race_profiles(config: Optional[dict] = None) -> list[dict]:
+    """返回参与每日 A/B 赛马的策略档位配置列表"""
+    ps_cfg = config if config is not None else (get_config().get("pick_strategy") or {})
+    custom = ps_cfg.get("race_profiles")
+    if isinstance(custom, list) and custom:
+        out = []
+        for idx, item in enumerate(custom, 1):
+            if not isinstance(item, dict):
+                continue
+            prof = _sanitize_profile(item.get("profile") or f"p{idx}")
+            row = dict(item)
+            row["profile"] = prof
+            row["label"] = str(item.get("label") or prof)
+            out.append(row)
+        if out:
+            return out
+    return [dict(x) for x in DEFAULT_RACE_PROFILES]
+
+
+def track_race_profiles(
+    profiles: Optional[list[dict]] = None,
+    *,
+    scope=None,
+    market=None,
+    calendar=None,
+    fees: Optional[FeeModel] = None,
+    dry_run: bool = False,
+    reset: bool = False,
+    since: str = "",
+) -> dict:
+    """每日收盘后并行结算全部 A/B 赛马档位（共享 K 线缓存，幂等）"""
+    specs = profiles if profiles else get_race_profiles()
+    shared_market = _CachedMarketProxy(market or MarketService())
+    items = []
+    series = []
+    total_new_trades = 0
+    total_settled_days = 0
+
+    for spec in specs:
+        prof = _sanitize_profile(spec.get("profile"))
+        label = str(spec.get("label") or prof)
+        cfg = {k: v for k, v in spec.items() if k != "label"}
+        cfg["profile"] = prof
+        svc = PickStrategyService(
+            config=cfg, scope=scope, market=shared_market, calendar=calendar, fees=fees
+        )
+        res = svc.track(reset=reset, dry_run=dry_run, since=since)
+        state = svc._load_state()
+        eq_rows = state.get("equity") or []
+        base_cash = float(res.get("initial_cash") or svc.initial_cash or 100000.0)
+        total_new_trades += len(res.get("new_trades") or [])
+        total_settled_days += len(res.get("settled_days") or [])
+
+        items.append({
+            "profile": prof,
+            "label": label,
+            "state_exists": svc.state_path.exists(),
+            "updated_at": state.get("updated_at") or "",
+            "initial_cash": res["initial_cash"],
+            "final_equity": res["final_equity"],
+            "total_return_pct": res["total_return_pct"],
+            "max_drawdown_pct": res["max_drawdown_pct"],
+            "trade_count": res["trade_count"],
+            "win_rate": res["win_rate"],
+            "profit_loss_ratio": res["profit_loss_ratio"],
+            "pending_count": res["pending_count"],
+            "new_trades_count": len(res.get("new_trades") or []),
+            "settled_days_count": len(res.get("settled_days") or []),
+            "config": {
+                "hold_days": svc.hold_days,
+                "max_gap_pct": svc.max_gap_pct,
+                "stop_loss_pct": svc.stop_loss_pct,
+                "take_profit_pct": svc.take_profit_pct,
+                "market_filter_ma": svc.market_filter_ma,
+                "bear_position_scale": svc.bear_position_scale,
+            },
+        })
+        pts = [
+            {
+                "date": e.get("exit_date") or e.get("pick_date") or "",
+                "equity": e.get("equity"),
+                "return_pct": round((float(e["equity"]) / base_cash - 1) * 100, 2)
+                if e.get("equity") is not None and base_cash > 0 else 0.0,
+            }
+            for e in eq_rows
+        ]
+        series.append({"profile": prof, "name": label, "points": pts})
+
+    items.sort(key=lambda x: (-x["total_return_pct"], -x["win_rate"]))
+    return {
+        "generated_at": datetime.now().isoformat(timespec="seconds"),
+        "dry_run": dry_run,
+        "new_trades_total": total_new_trades,
+        "settled_days_total": total_settled_days,
+        "leaderboard": items,
+        "series": series,
+    }
+
+
+def load_race_summary(profiles: Optional[list[dict]] = None) -> dict:
+    """只读读取全部 A/B 赛马档位的状态文件与叠加曲线（零网络请求，页面秒开）"""
+    specs = profiles if profiles else get_race_profiles()
+    items = []
+    series = []
+
+    for spec in specs:
+        prof = _sanitize_profile(spec.get("profile"))
+        label = str(spec.get("label") or prof)
+        cfg = {k: v for k, v in spec.items() if k != "label"}
+        cfg["profile"] = prof
+        svc = PickStrategyService(config=cfg)
+        exists = svc.state_path.exists()
+        state = svc._load_state()
+        trades = state.get("trades") or []
+        eq_rows = state.get("equity") or []
+        init_cash = float(state.get("initial_cash", svc.initial_cash))
+        metrics = svc._metrics(
+            init_cash,
+            float(state.get("cash", svc.initial_cash)),
+            trades,
+            [float(e.get("equity", init_cash)) for e in eq_rows],
+        )
+        items.append({
+            "profile": prof,
+            "label": label,
+            "state_exists": exists,
+            "updated_at": state.get("updated_at") or "",
+            **metrics,
+            "registered_count": len(state.get("registered") or []),
+            "pending_count": len(state.get("pending") or []),
+            "config": {
+                "hold_days": svc.hold_days,
+                "max_gap_pct": svc.max_gap_pct,
+                "stop_loss_pct": svc.stop_loss_pct,
+                "take_profit_pct": svc.take_profit_pct,
+                "market_filter_ma": svc.market_filter_ma,
+                "bear_position_scale": svc.bear_position_scale,
+            },
+        })
+        pts = [
+            {
+                "date": e.get("exit_date") or e.get("pick_date") or "",
+                "equity": e.get("equity"),
+                "return_pct": round((float(e["equity"]) / init_cash - 1) * 100, 2)
+                if e.get("equity") is not None and init_cash > 0 else 0.0,
+            }
+            for e in eq_rows
+        ]
+        series.append({"profile": prof, "name": label, "points": pts})
+
+    items.sort(key=lambda x: (-x["total_return_pct"], -x["win_rate"]))
+    return {
+        "generated_at": datetime.now().isoformat(timespec="seconds"),
+        "leaderboard": items,
+        "series": series,
+    }
+
+
+def format_race_report(race: dict) -> str:
+    """渲染多档策略 A/B 赛马排行 Markdown"""
+    rows = race.get("leaderboard") or []
+    lines = ["### 🏁 5/5 策略多档 A/B 赛马榜", ""]
+    if not rows:
+        lines.append("暂无赛马档位数据。")
+        return "\n".join(lines)
+    lines += [
+        "| 排名 | 档位 | 策略口径 | 最新权益 | 累计收益 | 最大回撤 | 胜率 | 成交 | 待结算 |",
+        "|---|---|---|---|---|---|---|---|---|",
+    ]
+    for rank, r in enumerate(rows, 1):
+        medal = {1: "🥇", 2: "🥈", 3: "🥉"}.get(rank, str(rank))
+        lines.append(
+            f"| {medal} | `{r['profile']}` | {r['label']} | "
+            f"{r['final_equity']:,.2f} | **{r['total_return_pct']:+.2f}%** | "
+            f"{r['max_drawdown_pct']:.2f}% | {r['win_rate']:.1f}% | "
+            f"{r['trade_count']} | {r.get('pending_count', 0)} |"
+        )
+    return "\n".join(lines)
+
+
 def list_profiles() -> list[dict]:
-    """列出本地已存在的策略模拟盘配置档"""
+    """列出本地配置及已存在的策略模拟盘配置档"""
     root = get_data_dir()
-    out = []
-    default_file = root / str(DEFAULT_PICK_STRATEGY["state_file"])
-    if default_file.exists():
-        out.append({"profile": "default", "file": default_file.name})
+    seen: set[str] = set()
+    out: list[dict] = []
+    for spec in get_race_profiles():
+        prof = _sanitize_profile(spec.get("profile"))
+        fname = (
+            str(DEFAULT_PICK_STRATEGY["state_file"])
+            if prof == "default"
+            else f"pick_strategy_account_{prof}.json"
+        )
+        seen.add(prof)
+        out.append({"profile": prof, "label": spec.get("label", prof), "file": fname})
     for p in sorted(root.glob("pick_strategy_account_*.json")):
         suffix = p.stem.replace("pick_strategy_account_", "", 1)
-        if suffix:
-            out.append({"profile": suffix, "file": p.name})
-    if not out:
-        out.append({"profile": "default", "file": default_file.name})
+        if suffix and suffix not in seen:
+            seen.add(suffix)
+            out.append({"profile": suffix, "label": suffix, "file": p.name})
     return out
 
 

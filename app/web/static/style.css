@@ -497,3 +497,11 @@ body.density-compact .form-grid { gap: 8px; margin-bottom: 10px; }
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 12px; line-height: 1.5; white-space: pre-wrap; word-break: break-all; }
 .tag.warn { background: rgba(245, 166, 35, 0.16); color: #f5a623; border-color: rgba(245, 166, 35, 0.35); }
+
+/* 9:00 大盘风控信号灯横幅 */
+.regime-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 8px 16px; margin-bottom: 12px; padding: 10px 14px; border-radius: 8px;
+  border: 1px solid var(--line); background: var(--surface-2); font-size: 13px; }
+.regime-banner.bull { border-color: rgba(48, 164, 108, 0.45); background: rgba(48, 164, 108, 0.10); }
+.regime-banner.bear { border-color: rgba(229, 72, 77, 0.50); background: rgba(229, 72, 77, 0.12); }
+.regime-banner .regime-nums { color: var(--dim); font-variant-numeric: tabular-nums; font-size: 12px; }
