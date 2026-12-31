@@ -180,16 +180,23 @@ async function loadOverviewPulse() {
       ${raceHtml}
     </div>`;
   box.classList.remove('hidden');
-}
-
-if ($('overview-strategy-strip')) {
-  $('overview-strategy-strip').addEventListener('click', (e) => {
-    const btn = e.target && e.target.closest && e.target.closest('button[data-pulse-sub]');
-    if (!btn) return;
-    if (window.ST && typeof window.ST.goSubtab === 'function') {
-      window.ST.goSubtab('strategy', btn.dataset.pulseSub, true);
-    }
-    if (window.ST && typeof window.ST.goTab === 'function') window.ST.goTab('strategy');
+  box.querySelectorAll('button[data-pulse-sub]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      if (e && e.stopPropagation) e.stopPropagation();
+      const sub = (btn.dataset && btn.dataset.pulseSub) || 'today';
+      if (window.ST && typeof window.ST.goSubtab === 'function') {
+        window.ST.goSubtab('strategy', sub, true);
+      }
+      if (window.ST && typeof window.ST.goTab === 'function') {
+        window.ST.goTab('strategy');
+      } else {
+        showTab('strategy');
+        refresh();
+      }
+      if (window.ST && typeof window.ST.goSubtab === 'function') {
+        window.ST.goSubtab('strategy', sub, true);
+      }
+    });
   });
 }
 
