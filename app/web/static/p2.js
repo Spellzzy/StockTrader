@@ -583,6 +583,7 @@ function bindAmountPreview() {
 bindAmountPreview();
 
 function openPosEdit(btn, mode = 'edit') {
+  if (typeof ST2.goSubtab === 'function') ST2.goSubtab('trades', 'holdings');
   const box = $('#pos-edit-box');
   const creating = mode === 'create';
   box.dataset.mode = mode;

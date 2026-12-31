@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
@@ -9,6 +10,9 @@ from pydantic import BaseModel, Field
 from app.web.common import WriteBase, ok, run_write
 
 router = APIRouter(tags=["pick-strategy"])
+
+_PULSE_REGIME_CACHE: dict = {"key": "", "ts": 0.0, "regime": None}
+_PULSE_TTL_SECONDS = 600.0
 
 
 class PickStrategyBacktestRequest(BaseModel):
@@ -142,6 +146,55 @@ async def pick_strategy_race() -> dict:
     from app.services.pick_strategy_service import load_race_summary
 
     return ok(await run_in_threadpool(load_race_summary))
+
+
+@router.get("/api/pick-strategy/pulse")
+async def pick_strategy_pulse() -> dict:
+    """总览页轻量快览：大盘 MA20 风控灯（10 分钟内存缓存）+ A/B 赛马领跑档位 + 今日 5/5 信号数"""
+    from datetime import datetime, timedelta
+
+    from app.services.pick_strategy_service import load_race_summary
+    from app.services.strategy_alert_service import StrategyAlertService
+
+    def collect() -> dict:
+        race = load_race_summary()
+        board = race.get("leaderboard") or []
+        leader = board[0] if board else None
+
+        svc = StrategyAlertService()
+        today = datetime.now().date()
+        is_trading = svc.calendar.is_trading_day(today)
+        prev_day = svc.calendar.previous_trading_day(today - timedelta(days=1)).isoformat()
+
+        rec = svc._get_record(prev_day)
+        buy_count = len(svc.strategy.eligible_picks((rec or {}).get("picks") or [])) if rec else 0
+
+        cache_key = f"{prev_day}:{svc.benchmark_code}:{svc.market_filter_ma}"
+        now_ts = time.monotonic()
+        if (
+            _PULSE_REGIME_CACHE["key"] == cache_key
+            and (now_ts - _PULSE_REGIME_CACHE["ts"]) < _PULSE_TTL_SECONDS
+            and _PULSE_REGIME_CACHE["regime"] is not None
+        ):
+            regime = _PULSE_REGIME_CACHE["regime"]
+        else:
+            tmp = {"buy": [], "notes": [], "market_regime": None}
+            svc._attach_market_regime(prev_day, tmp)
+            regime = tmp.get("market_regime")
+            if regime and regime.get("regime") != "unknown":
+                _PULSE_REGIME_CACHE.update({"key": cache_key, "ts": now_ts, "regime": regime})
+
+        return {
+            "date": today.isoformat(),
+            "is_trading_day": is_trading,
+            "buy_signal_date": prev_day,
+            "buy_count": buy_count,
+            "market_regime": regime,
+            "race_leader": leader,
+            "race_count": len(board),
+        }
+
+    return ok(await run_in_threadpool(collect))
 
 
 @router.post("/api/pick-strategy/backtest")

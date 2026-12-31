@@ -140,7 +140,57 @@ async function loadOverview() {
     }).join('');
   }
   await loadTodayDigest();
+  try { await loadOverviewPulse(); } catch (e) { /* 策略快览失败不影响总览 */ }
   try { await loadOnboarding(); } catch (e) { /* 引导卡片失败不影响总览 */ }
+}
+
+async function loadOverviewPulse() {
+  const box = $('overview-strategy-strip');
+  if (!box) return;
+  const d = await api('/api/pick-strategy/pulse');
+  if (!d) { box.classList.add('hidden'); return; }
+  const mr = d.market_regime || {};
+  const regCls = mr.regime === 'bull' ? 'bull' : (mr.regime === 'bear' ? 'bear' : '');
+  const regNums = (mr.bench_close != null && mr.bench_ma != null)
+    ? `${esc(mr.benchmark_code || 'sh000001')} 收盘 ${fmt(mr.bench_close)} vs MA${esc(mr.ma_period || 20)} ${fmt(mr.bench_ma)}`
+    : '等待基准指数数据';
+  const buyHint = d.is_trading_day
+    ? `今日 5/5 买入候选 ${fmt(d.buy_count, 0)} 只（信号日 ${esc(d.buy_signal_date || '-')}）`
+    : '今日非交易日';
+
+  const leader = d.race_leader;
+  const raceHtml = leader
+    ? `<div class="pulse-val ${cls(leader.total_return_pct)}">🥇 ${esc(leader.label || leader.profile)} · ${signed(leader.total_return_pct)}%</div>
+       <div class="dim">回撤 ${fmt(leader.max_drawdown_pct)}% · 胜率 ${fmt(leader.win_rate, 1)}% · 共 ${fmt(d.race_count, 0)} 档并行赛马</div>`
+    : '<div class="dim">暂无赛马档位数据</div>';
+
+  box.innerHTML = `<div class="pulse-card ${regCls}">
+      <div class="pulse-top">
+        <span class="k">🚦 大盘 MA20 风控灯</span>
+        <button type="button" class="btn ghost pulse-go" data-pulse-sub="today">去 9:00 操作台 →</button>
+      </div>
+      <div class="pulse-val">${esc(mr.advice || '大盘状态加载中')}</div>
+      <div class="dim">${regNums} · ${buyHint}</div>
+    </div>
+    <div class="pulse-card">
+      <div class="pulse-top">
+        <span class="k">🏁 5/5 策略 A/B 赛马领跑</span>
+        <button type="button" class="btn ghost pulse-go" data-pulse-sub="race">看赛马榜 →</button>
+      </div>
+      ${raceHtml}
+    </div>`;
+  box.classList.remove('hidden');
+}
+
+if ($('overview-strategy-strip')) {
+  $('overview-strategy-strip').addEventListener('click', (e) => {
+    const btn = e.target && e.target.closest && e.target.closest('button[data-pulse-sub]');
+    if (!btn) return;
+    if (window.ST && typeof window.ST.goSubtab === 'function') {
+      window.ST.goSubtab('strategy', btn.dataset.pulseSub, true);
+    }
+    if (window.ST && typeof window.ST.goTab === 'function') window.ST.goTab('strategy');
+  });
 }
 
 /* ---------------- 行情 ---------------- */

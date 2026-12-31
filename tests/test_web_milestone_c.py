@@ -25,7 +25,8 @@ def test_v050_version_and_charts_asset():
     assert "ps-race-table" in r_idx.text
     assert "ps-race-settle-btn" in r_idx.text
     assert 'id="topbar-prefs"' in r_idx.text
-    for grp in ("market", "strategy", "scan", "settings"):
+    assert 'id="overview-strategy-strip"' in r_idx.text
+    for grp in ("market", "strategy", "scan", "settings", "trades", "paper"):
         assert f'data-subtabs="{grp}"' in r_idx.text
 
     r_js = client.get("/static/charts.js")

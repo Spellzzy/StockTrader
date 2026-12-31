@@ -159,9 +159,14 @@
 
     <!-- 总览 -->
     <section id="panel-overview" class="panel">
-      <div class="section-head">
-        <h2>账户概览</h2>
-        <span id="overview-time" class="dim"></span>
+      <div class="page-head">
+        <div>
+          <h2>账户总览</h2>
+          <div class="page-head-sub">账户概况、大盘风控灯、策略赛马与今日日报</div>
+        </div>
+        <div class="page-head-actions">
+          <span id="overview-time" class="dim"></span>
+        </div>
       </div>
       <div id="onboarding-card" class="card onboarding-card hidden">
         <div class="k">下一步建议 <span id="onboarding-count" class="dim"></span></div>
@@ -170,6 +175,7 @@
       </div>
       <div id="cards" class="cards"></div>
       <div id="warnings" class="warnings"></div>
+      <div id="overview-strategy-strip" class="pulse-grid hidden"></div>
 
       <div class="section-head today-digest-head">
         <h2>今日日报</h2>
@@ -261,17 +267,22 @@
 
     <!-- 统计 -->
     <section id="panel-analysis" class="panel hidden">
-      <div class="section-head"><h2>交易统计</h2><span class="dim">与命令行 sm / mo / rk / dd 同源</span></div>
+      <div class="page-head">
+        <div>
+          <h2>交易统计</h2>
+          <div class="page-head-sub">胜率、盈亏比、月度盈亏与个股排名 · 与命令行 sm / mo / rk / dd 同源</div>
+        </div>
+      </div>
       <div id="analysis-cards" class="cards"></div>
       <div class="two-col">
         <div>
-          <div class="section-head"><h2>月度盈亏</h2></div>
+          <div class="section-head"><h3>月度盈亏</h3></div>
           <div class="table-wrap"><table id="monthly">
             <thead><tr><th>月份</th><th class="num">笔数</th><th class="num">盈亏</th><th class="num">胜率</th></tr></thead>
             <tbody></tbody></table></div>
         </div>
         <div>
-          <div class="section-head"><h2>个股盈亏排名</h2></div>
+          <div class="section-head"><h3>个股盈亏排名</h3></div>
           <div class="table-wrap"><table id="ranking">
             <thead><tr><th>代码</th><th class="num">笔数</th><th class="num">盈亏</th><th class="num">胜率</th></tr></thead>
             <tbody></tbody></table></div>
@@ -281,21 +292,28 @@
 
     <!-- 回测 -->
     <section id="panel-backtest" class="panel hidden">
-      <div class="section-head"><h2>策略回测</h2><span class="dim">默认次日开盘成交口径（含 T+1 / 涨跌停 / 滑点）</span></div>
-      <div class="form-grid">
-        <label>股票代码<input id="bt-code" type="text" value="sz002555"></label>
-        <label>策略<select id="bt-strategy"></select></label>
-        <label>天数<input id="bt-days" type="number" value="180" min="30" max="1000"></label>
-        <label>初始资金<input id="bt-capital" type="number" value="100000" min="1000"></label>
-        <label>成交方式<select id="bt-fill"><option value="next_open">次日开盘</option><option value="close">当日收盘（旧口径）</option></select></label>
+      <div class="page-head">
+        <div>
+          <h2>策略回测</h2>
+          <div class="page-head-sub">默认次日开盘成交口径（含 T+1 / 涨跌停 / 滑点）</div>
+        </div>
       </div>
-      <div class="toolbar">
-        <button id="bt-run" class="btn primary">运行回测</button>
-        <button id="bt-compare-btn" class="btn ghost">多策略对比</button>
-        <span id="bt-hint" class="dim"></span>
+      <div class="result-box">
+        <div class="form-grid">
+          <label>股票代码<input id="bt-code" type="text" value="sz002555"></label>
+          <label>策略<select id="bt-strategy"></select></label>
+          <label>天数<input id="bt-days" type="number" value="180" min="30" max="1000"></label>
+          <label>初始资金<input id="bt-capital" type="number" value="100000" min="1000"></label>
+          <label>成交方式<select id="bt-fill"><option value="next_open">次日开盘</option><option value="close">当日收盘（旧口径）</option></select></label>
+        </div>
+        <div class="toolbar" style="margin-bottom:0">
+          <button id="bt-run" class="btn primary">运行回测</button>
+          <button id="bt-compare-btn" class="btn ghost">多策略对比</button>
+          <span id="bt-hint" class="dim"></span>
+        </div>
       </div>
       <div id="bt-result"></div>
-      <div class="section-head"><h2>多策略对比</h2></div>
+      <div class="section-head"><h3>多策略对比</h3></div>
       <div class="table-wrap"><table id="bt-compare">
         <thead><tr><th>策略</th><th class="num">总收益</th><th class="num">最大回撤</th><th class="num">夏普</th><th class="num">胜率</th><th class="num">交易</th></tr></thead>
         <tbody></tbody></table></div>
@@ -303,35 +321,45 @@
 
     <!-- 策略实验室 -->
     <section id="panel-lab" class="panel hidden">
-      <div class="section-head"><h2>策略信号质量</h2><span class="dim">命中率 50% 约等于抛硬币；衰减大 = 疑似过拟合</span></div>
-      <div class="form-grid">
-        <label>股票代码<input id="lab-code" type="text" value="sz002555"></label>
-        <label>策略<select id="lab-strategy"></select></label>
-        <label>参数组合数<input id="lab-combos" type="number" value="8" min="1" max="20"></label>
-        <label>滚动折数<input id="lab-folds" type="number" value="3" min="1" max="6"></label>
-        <label>图表参数<input id="lab-chart-params" type="text" placeholder="threshold=8, period=6"></label>
-        <label>图表天数<input id="lab-days" type="number" value="180" min="30" max="1000"></label>
-      </div>
-      <div class="toolbar">
-        <button id="lab-signals-btn" class="btn primary">评估全部策略</button>
-        <button id="lab-optimize-btn" class="btn ghost">参数寻优 + 滚动验证</button>
-        <button id="lab-chart-btn" class="btn ghost">生成信号图</button>
-        <span id="lab-hint" class="dim"></span>
-      </div>
-      <details id="lab-editor" class="result-box">
-        <summary>自定义策略编辑器 — 写 Python 代码，保存后立即出现在上方策略下拉</summary>
-        <div class="form-grid">
-          <label>策略文件<select id="lab-editor-files"></select></label>
-          <label>文件名（字母开头的 .py）<input id="lab-editor-filename" type="text" placeholder="my_custom.py"></label>
+      <div class="page-head">
+        <div>
+          <h2>策略实验室</h2>
+          <div class="page-head-sub">信号质量评估、滚动参数寻优、买卖信号图与在线自定义策略</div>
         </div>
-        <textarea id="lab-editor-code" spellcheck="false" rows="14" placeholder="from app.services.strategy import BaseStrategy"></textarea>
-        <div class="toolbar">
-          <button id="lab-editor-new" class="btn ghost">新建模板</button>
-          <button id="lab-editor-save" class="btn primary">保存并启用</button>
-          <button id="lab-editor-delete" class="btn ghost">删除此文件</button>
-          <span id="lab-editor-hint" class="dim"></span>
+      </div>
+      <div class="result-box">
+        <div class="form-grid">
+          <label>股票代码<input id="lab-code" type="text" value="sz002555"></label>
+          <label>策略<select id="lab-strategy"></select></label>
+          <label>参数组合数<input id="lab-combos" type="number" value="8" min="1" max="20"></label>
+          <label>滚动折数<input id="lab-folds" type="number" value="3" min="1" max="6"></label>
+          <label>图表参数<input id="lab-chart-params" type="text" placeholder="threshold=8, period=6"></label>
+          <label>图表天数<input id="lab-days" type="number" value="180" min="30" max="1000"></label>
+        </div>
+        <div class="toolbar" style="margin-bottom:0">
+          <button id="lab-signals-btn" class="btn primary">评估全部策略</button>
+          <button id="lab-optimize-btn" class="btn ghost">参数寻优 + 滚动验证</button>
+          <button id="lab-chart-btn" class="btn ghost">生成信号图</button>
+          <span id="lab-hint" class="dim"></span>
+        </div>
+      </div>
+      <details id="lab-editor" class="clean-fold">
+        <summary>自定义策略编辑器<span class="dim">写 Python 代码，保存后即时热重载进策略下拉</span></summary>
+        <div class="fold-body">
+          <div class="form-grid">
+            <label>策略文件<select id="lab-editor-files"></select></label>
+            <label>文件名（字母开头的 .py）<input id="lab-editor-filename" type="text" placeholder="my_custom.py"></label>
+          </div>
+          <textarea id="lab-editor-code" spellcheck="false" rows="14" placeholder="from app.services.strategy import BaseStrategy"></textarea>
+          <div class="toolbar" style="margin-bottom:0">
+            <button id="lab-editor-new" class="btn ghost">新建模板</button>
+            <button id="lab-editor-save" class="btn primary">保存并启用</button>
+            <button id="lab-editor-delete" class="btn ghost">删除此文件</button>
+            <span id="lab-editor-hint" class="dim"></span>
+          </div>
         </div>
       </details>
+      <div class="section-head"><h3>策略信号质量</h3><span class="dim">命中率 50% 约等于抛硬币；衰减大 = 疑似过拟合</span></div>
       <div class="table-wrap"><table id="lab-signals">
         <thead><tr><th>策略</th><th class="num">信号数</th><th class="num">命中率</th><th class="num">样本内</th><th class="num">样本外</th><th class="num">衰减</th><th class="num">胜率</th></tr></thead>
         <tbody></tbody></table></div>
@@ -341,70 +369,101 @@
 
     <!-- AI 预测 -->
     <section id="panel-predict" class="panel hidden">
-      <div class="section-head"><h2>AI 预测</h2><span class="dim">模型准确率低于随机基线时会自动降权并标注</span></div>
-      <div class="toolbar">
-        <select id="predict-picker" class="input" aria-label="快捷选择股票">
-          <option value="">快捷选择…</option>
-        </select>
-        <input id="predict-code" type="text" value="sz002555" placeholder="股票代码">
-        <button id="predict-btn" class="btn primary">开始预测</button>
-        <span id="predict-hint" class="dim"></span>
+      <div class="page-head">
+        <div>
+          <h2>AI 预测与目标高点</h2>
+          <div class="page-head-sub">ML/DL 融合预测（弱于基线自动降权）+ 今日统计分位数区间</div>
+        </div>
       </div>
-      <div class="section-head"><h2>今日目标最高价</h2>
+      <div class="result-box">
+        <div class="toolbar" style="margin-bottom:0">
+          <select id="predict-picker" class="input" aria-label="快捷选择股票">
+            <option value="">快捷选择…</option>
+          </select>
+          <input id="predict-code" type="text" value="sz002555" placeholder="股票代码">
+          <button id="predict-btn" class="btn primary">开始预测</button>
+          <button id="high-refresh" class="btn ghost">刷新目标高点</button>
+          <span id="predict-hint" class="dim"></span>
+          <span id="high-hint" class="dim"></span>
+        </div>
+      </div>
+      <div class="section-head"><h3>今日目标最高价</h3>
         <span class="dim">统计分位数区间 + 触及概率 · 非承诺价格</span></div>
       <div id="high-forecast"></div>
-      <div class="toolbar"><button id="high-refresh" class="btn ghost">刷新目标高点</button>
-        <span id="high-hint" class="dim"></span></div>
 
       <div id="predict-result"></div>
     </section>
 
     <!-- 交易持仓 -->
     <section id="panel-trades" class="panel hidden">
-      <div class="section-head"><h2>持仓管理</h2>
-        <span class="dim">手工校正的行会被锁定，普通「重建持仓」不会再覆盖它</span></div>
-
-      <div class="toolbar">
-        <label class="toggle"><input id="pos-show-cleared" type="checkbox"> 显示已清仓</label>
-        <button id="pos-add" class="btn primary">+ 新增持仓</button>
-        <span id="pos-summary" class="dim"></span>
-      </div>
-
-      <div id="pos-edit-box" class="result-box hidden" data-enter="pos-save">
-        <h3><span id="pos-edit-title">编辑持仓</span> · <span id="pos-edit-code"></span></h3>
-        <div class="form-grid">
-          <label id="pos-code-wrap">股票代码<input id="pos-code" type="text" placeholder="如 600519"></label>
-          <label>数量（股）<input id="pos-qty" type="number" min="0"></label>
-          <label>成本价<input id="pos-cost" type="number" step="0.01" min="0"></label>
-          <label>名称<input id="pos-name" type="text"></label>
-          <label>校正理由<input id="pos-reason" type="text" placeholder="如：补录历史遗漏"></label>
+      <div class="page-head">
+        <div>
+          <h2>交易与持仓</h2>
+          <div class="page-head-sub">当前持仓管理（支持手工校正锁定）与历史成交流水</div>
         </div>
-        <label class="confirm" data-gate="pos-save"><input id="pos-confirm" type="checkbox"> 确认执行手工校正（该行将被锁定）</label>
-        <div class="toolbar">
-          <button id="pos-save" class="btn primary">保存校正</button>
-          <button id="pos-cancel" class="btn ghost">取消</button>
-          <span id="pos-amount" class="dim"></span>
-          <span id="pos-hint" class="dim"></span>
+        <div class="page-head-actions">
+          <span id="pos-summary" class="dim"></span>
+          <label class="toggle"><input id="pos-show-cleared" type="checkbox"> 显示已清仓</label>
+          <button id="pos-add" class="btn primary">+ 新增持仓</button>
         </div>
       </div>
 
-      <div class="table-wrap"><table id="trades-holdings">
-        <thead><tr><th>代码</th><th>名称</th><th class="num">持仓</th><th class="num">成本</th>
-          <th class="num">现价</th><th class="num">浮动盈亏</th><th>来源</th><th>操作</th></tr></thead>
-        <tbody></tbody></table></div>
-      <div class="toolbar">
-        <button id="pos-rebuild" class="btn ghost danger">从交易全量重建（清除所有手工校正）</button>
-        <span id="pos-rebuild-hint" class="dim"></span>
+      <div class="subtabs" data-subtabs="trades" role="tablist">
+        <button type="button" class="subtab active" data-sub="holdings" role="tab" aria-selected="true">当前持仓</button>
+        <button type="button" class="subtab" data-sub="recent" role="tab" aria-selected="false">最近交易</button>
       </div>
-      <div class="section-head"><h2>最近交易</h2></div>
-      <div class="table-wrap"><table id="trades-list">
-        <thead><tr><th>时间</th><th>代码</th><th>方向</th><th class="num">价格</th><th class="num">数量</th><th class="num">盈亏</th><th>策略</th></tr></thead>
-        <tbody></tbody></table></div>
+
+      <div class="subpane" data-subpane-group="trades" data-subpane="holdings">
+        <div id="pos-edit-box" class="result-box hidden" data-enter="pos-save">
+          <h3><span id="pos-edit-title">编辑持仓</span> · <span id="pos-edit-code"></span></h3>
+          <div class="form-grid">
+            <label id="pos-code-wrap">股票代码<input id="pos-code" type="text" placeholder="如 600519"></label>
+            <label>数量（股）<input id="pos-qty" type="number" min="0"></label>
+            <label>成本价<input id="pos-cost" type="number" step="0.01" min="0"></label>
+            <label>名称<input id="pos-name" type="text"></label>
+            <label>校正理由<input id="pos-reason" type="text" placeholder="如：补录历史遗漏"></label>
+          </div>
+          <div class="action-strip" style="margin-bottom:0">
+            <label class="confirm" data-gate="pos-save"><input id="pos-confirm" type="checkbox"> 确认执行手工校正（该行将被锁定）</label>
+            <button id="pos-save" class="btn primary">保存校正</button>
+            <button id="pos-cancel" class="btn ghost">取消</button>
+            <span id="pos-amount" class="dim"></span>
+            <span id="pos-hint" class="dim"></span>
+          </div>
+        </div>
+
+        <div class="table-wrap"><table id="trades-holdings">
+          <thead><tr><th>代码</th><th>名称</th><th class="num">持仓</th><th class="num">成本</th>
+            <th class="num">现价</th><th class="num">浮动盈亏</th><th>来源</th><th>操作</th></tr></thead>
+          <tbody></tbody></table></div>
+
+        <details class="clean-fold">
+          <summary>⚙️ 高级维护：从交易记录全量重建持仓<span class="dim">会清除全部手工锁定，谨慎使用</span></summary>
+          <div class="fold-body">
+            <div class="toolbar" style="margin-bottom:0">
+              <button id="pos-rebuild" class="btn ghost danger">从交易全量重建（清除所有手工校正）</button>
+              <span id="pos-rebuild-hint" class="dim"></span>
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <div class="subpane hidden" data-subpane-group="trades" data-subpane="recent">
+        <div class="section-head"><h3>最近交易</h3><span class="dim">按成交时间倒序</span></div>
+        <div class="table-wrap"><table id="trades-list">
+          <thead><tr><th>时间</th><th>代码</th><th>方向</th><th class="num">价格</th><th class="num">数量</th><th class="num">盈亏</th><th>策略</th></tr></thead>
+          <tbody></tbody></table></div>
+      </div>
     </section>
 
     <!-- 录入交易 -->
     <section id="panel-write" class="panel hidden">
-      <div class="section-head"><h2>录入交易</h2><span class="dim">写操作需勾选确认，且每个请求带幂等键</span></div>
+      <div class="page-head">
+        <div>
+          <h2>录入交易</h2>
+          <div class="page-head-sub">写操作需勾选确认并携带幂等键，提交后自动重建持仓</div>
+        </div>
+      </div>
       <div class="result-box" data-enter="w-submit">
         <div class="form-grid">
           <label>方向<select id="w-side"><option value="buy">买入</option><option value="sell">卖出</option></select></label>
@@ -415,57 +474,88 @@
           <label>策略（可选）<input id="w-strategy" type="text"></label>
           <label>理由（可选）<input id="w-reason" type="text"></label>
         </div>
-        <label class="confirm" data-gate="w-submit"><input id="w-confirm" type="checkbox"> 确认执行（会写入 trades 表并重建持仓）</label>
-        <div class="toolbar"><button id="w-submit" class="btn primary">提交交易</button>
-          <span id="w-amount" class="dim"></span><span id="w-hint" class="dim"></span></div>
+        <div class="action-strip" style="margin-bottom:0">
+          <label class="confirm" data-gate="w-submit"><input id="w-confirm" type="checkbox"> 确认执行（写入 trades 表并重建持仓）</label>
+          <button id="w-submit" class="btn primary">提交交易</button>
+          <span id="w-amount" class="dim"></span>
+          <span id="w-hint" class="dim"></span>
+        </div>
       </div>
       <div id="w-result"></div>
     </section>
 
     <!-- 预警 -->
     <section id="panel-alerts" class="panel hidden">
-      <div class="section-head"><h2>预警规则</h2><span class="dim">启停 / 删除同样需要确认</span></div>
+      <div class="page-head">
+        <div>
+          <h2>价格与信号预警</h2>
+          <div class="page-head-sub">管理监控规则 · 启停与删除均带二次确认</div>
+        </div>
+      </div>
       <div class="table-wrap"><table id="alert-list">
         <thead><tr><th>代码</th><th>条件</th><th class="num">阈值</th><th>状态</th><th>备注</th><th>操作</th></tr></thead>
         <tbody></tbody></table></div>
-      <div class="section-head"><h2>新增预警</h2></div>
-      <div class="result-box" data-enter="a-add">
-        <div class="form-grid">
-          <label>股票代码<input id="a-code" type="text" placeholder="如 600519"></label>
-          <label>条件类型<select id="a-type"></select></label>
-          <label>阈值（信号类可留空）<input id="a-threshold" type="number" step="0.01"></label>
-          <label>备注<input id="a-note" type="text"></label>
+      <details class="clean-fold" open>
+        <summary>+ 新增预警规则<span class="dim">支持 14 种价格 / 涨跌幅 / 技术信号条件</span></summary>
+        <div class="fold-body" data-enter="a-add">
+          <div class="form-grid">
+            <label>股票代码<input id="a-code" type="text" placeholder="如 600519"></label>
+            <label>条件类型<select id="a-type"></select></label>
+            <label>阈值（信号类可留空）<input id="a-threshold" type="number" step="0.01"></label>
+            <label>备注<input id="a-note" type="text"></label>
+          </div>
+          <div class="action-strip" style="margin-bottom:0">
+            <label class="confirm" data-gate="a-add"><input id="a-confirm" type="checkbox"> 确认新增预警</label>
+            <button id="a-add" class="btn primary">新增</button>
+            <span id="a-hint" class="dim"></span>
+          </div>
         </div>
-        <label class="confirm" data-gate="a-add"><input id="a-confirm" type="checkbox"> 确认新增预警</label>
-        <div class="toolbar"><button id="a-add" class="btn primary">新增</button><span id="a-hint" class="dim"></span></div>
-      </div>
+      </details>
     </section>
 
     <!-- 模拟盘 -->
     <section id="panel-paper" class="panel hidden">
-      <div class="section-head"><h2>模拟盘账户</h2><span class="dim">虚拟资金，不涉真实交易</span></div>
-      <div id="paper-cards" class="cards"></div>
-      <div class="two-col">
-        <div><div class="section-head"><h2>持仓</h2></div>
-          <div class="table-wrap"><table id="paper-positions">
-            <thead><tr><th>代码</th><th class="num">数量</th><th class="num">成本</th><th class="num">已实现盈亏</th></tr></thead>
-            <tbody></tbody></table></div></div>
-        <div><div class="section-head"><h2>最近成交</h2></div>
-          <div class="table-wrap"><table id="paper-orders">
-            <thead><tr><th>代码</th><th>方向</th><th class="num">价格</th><th class="num">数量</th></tr></thead>
-            <tbody></tbody></table></div></div>
-      </div>
-      <div class="section-head"><h2>虚拟下单</h2></div>
-      <div class="result-box" data-enter="p-submit">
-        <div class="form-grid">
-          <label>方向<select id="p-side"><option value="buy">买入</option><option value="sell">卖出</option></select></label>
-          <label>股票代码<input id="p-code" type="text"></label>
-          <label>价格<input id="p-price" type="number" step="0.01" min="0.01"></label>
-          <label>数量（股）<input id="p-qty" type="number" value="100" min="100" step="100"></label>
+      <div class="page-head">
+        <div>
+          <h2>手工模拟盘</h2>
+          <div class="page-head-sub">虚拟资金演练（T+1 / 整手 / 费率规则与回测一致），不涉真实交易</div>
         </div>
-        <label class="confirm" data-gate="p-submit"><input id="p-confirm" type="checkbox"> 确认执行虚拟下单（T+1 / 整手规则与回测一致）</label>
-        <div class="toolbar"><button id="p-submit" class="btn primary">下单</button>
-          <button id="p-reset" class="btn ghost danger">重置账户</button><span id="p-hint" class="dim"></span></div>
+      </div>
+
+      <div class="subtabs" data-subtabs="paper" role="tablist">
+        <button type="button" class="subtab active" data-sub="account" role="tab" aria-selected="true">账户与持仓</button>
+        <button type="button" class="subtab" data-sub="order" role="tab" aria-selected="false">虚拟下单与重置</button>
+      </div>
+
+      <div class="subpane" data-subpane-group="paper" data-subpane="account">
+        <div id="paper-cards" class="cards"></div>
+        <div class="two-col">
+          <div><div class="section-head"><h3>持仓</h3></div>
+            <div class="table-wrap"><table id="paper-positions">
+              <thead><tr><th>代码</th><th class="num">数量</th><th class="num">成本</th><th class="num">已实现盈亏</th></tr></thead>
+              <tbody></tbody></table></div></div>
+          <div><div class="section-head"><h3>最近成交</h3></div>
+            <div class="table-wrap"><table id="paper-orders">
+              <thead><tr><th>代码</th><th>方向</th><th class="num">价格</th><th class="num">数量</th></tr></thead>
+              <tbody></tbody></table></div></div>
+        </div>
+      </div>
+
+      <div class="subpane hidden" data-subpane-group="paper" data-subpane="order">
+        <div class="result-box" data-enter="p-submit">
+          <div class="form-grid">
+            <label>方向<select id="p-side"><option value="buy">买入</option><option value="sell">卖出</option></select></label>
+            <label>股票代码<input id="p-code" type="text" placeholder="如 600519"></label>
+            <label>价格<input id="p-price" type="number" step="0.01" min="0.01"></label>
+            <label>数量（股）<input id="p-qty" type="number" value="100" min="100" step="100"></label>
+          </div>
+          <div class="action-strip" style="margin-bottom:0">
+            <label class="confirm" data-gate="p-submit"><input id="p-confirm" type="checkbox"> 确认执行虚拟下单</label>
+            <button id="p-submit" class="btn primary">下单</button>
+            <button id="p-reset" class="btn ghost danger">重置账户</button>
+            <span id="p-hint" class="dim"></span>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -751,7 +841,12 @@
 
     <!-- 报告 -->
     <section id="panel-reports" class="panel hidden">
-      <div class="section-head"><h2>已生成报告</h2><span class="dim">HTML 可直接打开；JSON 为只读结构化回放；Markdown 为日报正文</span></div>
+      <div class="page-head">
+        <div>
+          <h2>报告中心</h2>
+          <div class="page-head-sub">HTML 可直接打开 · JSON 只读结构化回放 · Markdown 日报正文</div>
+        </div>
+      </div>
       <div id="report-list" class="report-list"></div>
       <div id="report-body" class="report-body hidden"></div>
     </section>

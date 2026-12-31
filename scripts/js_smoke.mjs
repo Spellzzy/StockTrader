@@ -1438,6 +1438,16 @@ globalThis.fetch = async (url) => {
       ],
     } }) };
   }
+  if (u.startsWith("/api/pick-strategy/pulse")) {
+    return { ok: true, json: async () => ({ ok: true, data: {
+      date: "2026-12-31", is_trading_day: true, buy_signal_date: "2026-12-30", buy_count: 5,
+      market_regime: { benchmark_code: "sh000001", ma_period: 20, regime: "bear",
+        bench_close: 3583.57, bench_ma: 3610.25, advice: "🔴 大盘弱市（收盘低于 MA20）" },
+      race_leader: { profile: "ma20", label: "大盘 MA20 过滤", total_return_pct: 4.12,
+        max_drawdown_pct: -3.8, win_rate: 62.9 },
+      race_count: 3,
+    } }) };
+  }
   if (u.startsWith("/api/ops/logs/")) {
     return { ok: true, json: async () => ({ ok: true, data: {
       name: "digest_20261230.log", total_lines: 42, shown_lines: 2, size: 512,
@@ -1475,6 +1485,13 @@ if (typeof ST.goSubtab !== "function") {
 ST.goSubtab("strategy", "race", true);
 if (localStorage.getItem("st.subtab.strategy") !== "race") {
   throw new Error("页内子标签切换未持久化到 localStorage");
+}
+if (typeof globalThis.loadOverviewPulse === "function") {
+  await globalThis.loadOverviewPulse();
+  const stripHtml = document.getElementById("overview-strategy-strip").innerHTML;
+  if (!stripHtml.includes("MA20") || !stripHtml.includes("+4.12%")) {
+    throw new Error("总览策略风控与赛马快览卡片未渲染");
+  }
 }
 psBuyTable.dispatchEvent({
   type: "click",

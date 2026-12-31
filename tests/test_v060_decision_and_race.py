@@ -230,3 +230,13 @@ def test_web_v060_race_and_enriched_alert_routes(tmp_path, monkeypatch):
         json={"confirm": False, "client_id": "race-settle-0001"},
     )
     assert r_reject.status_code in (400, 422)
+
+    # 总览轻快览接口
+    monkeypatch.setattr(alert_mod.StrategyAlertService, "_attach_market_regime", lambda self, day, res: res.update({
+        "market_regime": {"regime": "bull", "bench_close": 3650.0, "bench_ma": 3600.0, "ma_period": 20, "advice": "🟢 大盘强市"}
+    }))
+    r_pulse = client.get("/api/pick-strategy/pulse")
+    assert r_pulse.status_code == 200
+    pd_data = r_pulse.json()["data"]
+    assert pd_data["race_count"] == 3
+    assert pd_data["market_regime"]["regime"] == "bull"
