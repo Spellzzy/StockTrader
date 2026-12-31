@@ -9,7 +9,7 @@ from app.web import api as api_mod
 
 
 def test_v050_version_and_charts_asset():
-    assert pkg_app.__version__ == "0.6.0"
+    assert pkg_app.__version__ == "0.6.1"
 
     client = TestClient(api_mod.app)
     r_idx = client.get("/")
@@ -36,4 +36,4 @@ def test_v050_version_and_charts_asset():
 
     r_health = client.get("/api/health")
     assert r_health.status_code == 200
-    assert r_health.json()["data"]["version"] == "0.6.0"
+    assert r_health.json()["data"]["version"] == "0.6.1"
