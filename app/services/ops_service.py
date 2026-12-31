@@ -25,6 +25,7 @@ DEFAULT_TASK_NAMES = (
     "StockAI_DailyPick_AM",
     "StockAI_PM",
     "StockAI_DailyPick_PM",
+    "StockAI_ModelSync",
 )
 
 TASK_LABELS = {
@@ -33,6 +34,7 @@ TASK_LABELS = {
     "StockAI_DailyPick_AM": "11:30 午盘全 A Top5",
     "StockAI_PM": "14:30 尾盘智能日报",
     "StockAI_DailyPick_PM": "15:30 收盘全 A Top5",
+    "StockAI_ModelSync": "周日 20:00 模型周度补训",
 }
 
 LOG_GROUPS = (
