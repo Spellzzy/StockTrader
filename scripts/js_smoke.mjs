@@ -1469,6 +1469,13 @@ if (!document.getElementById("ps-regime-banner").innerHTML.includes("MA20")) {
 if (!document.getElementById("ps-race-chart").innerHTML.includes("<svg")) {
   throw new Error("多档策略 A/B 赛马榜未渲染净值叠加曲线");
 }
+if (typeof ST.goSubtab !== "function") {
+  throw new Error("ux.js 未暴露 ST.goSubtab 页内子标签切换接口");
+}
+ST.goSubtab("strategy", "race", true);
+if (localStorage.getItem("st.subtab.strategy") !== "race") {
+  throw new Error("页内子标签切换未持久化到 localStorage");
+}
 psBuyTable.dispatchEvent({
   type: "click",
   stopPropagation() {},

@@ -587,10 +587,9 @@
       const btn = e.target && e.target.closest && e.target.closest('button[data-race-profile]');
       if (!btn) return;
       const sel = $('#ps-profile');
-      if (sel) {
-        sel.value = btn.dataset.raceProfile;
-        loadPickStrategy();
-      }
+      if (sel) sel.value = btn.dataset.raceProfile;
+      if (typeof ST.goSubtab === 'function') ST.goSubtab('strategy', 'detail');
+      loadPickStrategy();
     });
   }
   if ($('#ps-bt-run')) $('#ps-bt-run').addEventListener('click', runBacktestSingle);

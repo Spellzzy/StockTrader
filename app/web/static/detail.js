@@ -668,7 +668,11 @@
     open(currentCode, currentEvidence ? { evidence: currentEvidence } : undefined);
   });
   $('detail-profile').addEventListener('click', () => switchPane('profile'));
-  $('detail-goto-market').addEventListener('click', () => goto('market', ['codes', 'kline-code']));
+  $('detail-goto-market').addEventListener('click', () => {
+    goto('market', ['codes', 'kline-code']);
+    if (typeof ST.goSubtab === 'function') ST.goSubtab('market', 'kline');
+    if (typeof window.loadKline === 'function') window.loadKline();
+  });
   $('detail-goto-predict').addEventListener('click', () => goto('predict', ['predict-code']));
   $('detail-goto-write').addEventListener('click', () => goto('write', ['w-code']));
   document.addEventListener('keydown', e => {

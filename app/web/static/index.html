@@ -37,17 +37,26 @@
     </div>
     <div class="topbar-right">
       <span id="status" class="status offline"><i></i>连接中</span>
-      <span id="last-update" class="version" title="本页数据更新时间"></span>
-      <label class="autorefresh" title="定时刷新当前页，页面隐藏时自动暂停">
-        <input id="auto-refresh" type="checkbox"> 自动刷新</label>
-      <select id="auto-interval" class="mini-select" aria-label="自动刷新间隔">
-        <option value="30000">30 秒</option>
-        <option value="60000">60 秒</option>
-        <option value="120000">2 分钟</option>
-      </select>
-      <label class="autorefresh" title="紧凑布局：减小间距与行高，偏好保存在本机">
-        <input id="density-compact" type="checkbox"> 紧凑</label>
-      <span id="version" class="version"></span>
+      <span id="version" class="version version-pill"></span>
+      <details id="topbar-prefs" class="topbar-prefs">
+        <summary class="btn ghost" title="刷新间隔、紧凑密度与更新时间">⚙ 偏好</summary>
+        <div class="topbar-prefs-pop">
+          <div class="topbar-prefs-row">
+            <label class="autorefresh" title="定时刷新当前页，页面隐藏时自动暂停">
+              <input id="auto-refresh" type="checkbox"> 自动刷新</label>
+            <select id="auto-interval" class="mini-select" aria-label="自动刷新间隔">
+              <option value="30000">30 秒</option>
+              <option value="60000">60 秒</option>
+              <option value="120000">2 分钟</option>
+            </select>
+          </div>
+          <div class="topbar-prefs-row">
+            <label class="autorefresh" title="紧凑布局：减小间距与行高，偏好保存在本机">
+              <input id="density-compact" type="checkbox"> 紧凑模式</label>
+          </div>
+          <div class="dim">数据时间：<span id="last-update" class="version" title="本页数据更新时间">—</span></div>
+        </div>
+      </details>
       <button id="refresh" class="btn ghost" title="刷新当前页">↻ 刷新</button>
       <button id="cmd-open" class="btn ghost" title="命令面板 (Ctrl+K)">⌘</button>
     </div>
@@ -185,49 +194,69 @@
 
     <!-- 行情 -->
     <section id="panel-market" class="panel hidden">
-      <div class="section-head"><h2>我的自选 · 实时行情</h2>
-        <span id="watchlist-time" class="dim"></span></div>
-      <div class="toolbar">
-        <button id="watchlist-refresh" class="btn ghost">刷新自选行情</button>
-        <span id="watchlist-hint" class="dim"></span>
+      <div class="page-head">
+        <div>
+          <h2>行情中心</h2>
+          <div class="page-head-sub">自选监控、交互式 K 线蜡烛图与多股快查</div>
+        </div>
+        <div class="page-head-actions">
+          <span id="watchlist-time" class="dim"></span>
+          <button id="watchlist-refresh" class="btn ghost">↻ 刷新自选</button>
+        </div>
       </div>
 
-      <div class="result-box" data-enter="wl-add">
-        <div class="form-grid">
-          <label>股票代码<input id="wl-code" type="text" placeholder="如 600519 或 sh600519"></label>
-          <label>备注（关注理由）<input id="wl-note" type="text" placeholder="可选；也可点表格里的「改备注」"></label>
-        </div>
-        <label class="confirm" data-gate="wl-add,wl-note-save"><input id="wl-confirm" type="checkbox"> 确认执行自选变更</label>
+      <div class="subtabs" data-subtabs="market" role="tablist">
+        <button type="button" class="subtab active" data-sub="watchlist" role="tab" aria-selected="true">我的自选</button>
+        <button type="button" class="subtab" data-sub="kline" role="tab" aria-selected="false">交互 K 线图</button>
+        <button type="button" class="subtab" data-sub="quotes" role="tab" aria-selected="false">多股快查</button>
+      </div>
+
+      <div class="subpane" data-subpane-group="market" data-subpane="watchlist">
+        <div class="toolbar"><span id="watchlist-hint" class="dim"></span></div>
+        <div class="table-wrap"><table id="watchlist-quotes">
+          <thead><tr><th>代码</th><th>名称</th><th class="num">现价</th><th class="num">涨跌幅</th>
+            <th class="num">涨跌额</th><th class="num">今开</th><th class="num">最高</th>
+            <th class="num">最低</th><th>备注</th><th>操作</th></tr></thead>
+          <tbody></tbody></table></div>
+
+        <details id="wl-fold" class="clean-fold">
+          <summary>+ 添加 / 修改自选股<span class="dim">展开表单</span></summary>
+          <div class="fold-body" data-enter="wl-add">
+            <div class="form-grid">
+              <label>股票代码<input id="wl-code" type="text" placeholder="如 600519 或 sh600519"></label>
+              <label>备注（关注理由）<input id="wl-note" type="text" placeholder="可选；也可点表格里的「改备注」"></label>
+            </div>
+            <div class="action-strip">
+              <label class="confirm" data-gate="wl-add,wl-note-save"><input id="wl-confirm" type="checkbox"> 确认执行自选变更</label>
+              <button id="wl-add" class="btn primary">添加自选</button>
+              <button id="wl-note-save" class="btn ghost">保存备注</button>
+              <span id="wl-hint" class="dim"></span>
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <div class="subpane hidden" data-subpane-group="market" data-subpane="kline">
+        <div class="section-head"><h3>交互式 K 线走势</h3><span class="dim">蜡烛图 + MA5/10/20 + 成交量，支持窗口缩放与十字光标</span></div>
         <div class="toolbar">
-          <button id="wl-add" class="btn primary">添加自选</button>
-          <button id="wl-note-save" class="btn ghost">保存备注</button>
-          <span id="wl-hint" class="dim"></span>
+          <input id="kline-code" type="text" value="sz002555" placeholder="输入股票代码，如 600519">
+          <button id="kline-btn" class="btn primary">绘制 K 线</button>
         </div>
+        <div id="chart" class="chart"><span class="dim">点击「绘制 K 线」查看交互式蜡烛图</span></div>
       </div>
 
-      <div class="table-wrap"><table id="watchlist-quotes">
-        <thead><tr><th>代码</th><th>名称</th><th class="num">现价</th><th class="num">涨跌幅</th>
-          <th class="num">涨跌额</th><th class="num">今开</th><th class="num">最高</th>
-          <th class="num">最低</th><th>备注</th><th>操作</th></tr></thead>
-        <tbody></tbody></table></div>
-
-      <div class="section-head"><h2>实时行情</h2><span class="dim">支持空格或逗号分隔多只股票</span></div>
-      <div class="toolbar">
-        <input id="codes" type="text" value="sh000001,sh600519,sz002555" placeholder="如 600519 000001 或 600519,000001">
-        <button id="quote-btn" class="btn primary">查询</button>
+      <div class="subpane hidden" data-subpane-group="market" data-subpane="quotes">
+        <div class="section-head"><h3>多股实时快查</h3><span class="dim">支持空格或逗号分隔多只股票</span></div>
+        <div class="toolbar">
+          <input id="codes" type="text" value="sh000001,sh600519,sz002555" placeholder="如 600519 000001 或 600519,000001">
+          <button id="quote-btn" class="btn primary">查询</button>
+        </div>
+        <div class="table-wrap"><table id="quotes">
+          <thead><tr><th>代码</th><th>名称</th><th class="num">现价</th><th class="num">涨跌幅</th>
+            <th class="num">涨跌额</th><th class="num">今开</th><th class="num">最高</th><th class="num">最低</th></tr></thead>
+          <tbody></tbody>
+        </table></div>
       </div>
-      <div class="table-wrap"><table id="quotes">
-        <thead><tr><th>代码</th><th>名称</th><th class="num">现价</th><th class="num">涨跌幅</th>
-          <th class="num">涨跌额</th><th class="num">今开</th><th class="num">最高</th><th class="num">最低</th></tr></thead>
-        <tbody></tbody>
-      </table></div>
-
-      <div class="section-head"><h2>K 线走势</h2><span class="dim">交互式蜡烛图 + MA5/10/20 + 成交量，支持窗口缩放与十字光标</span></div>
-      <div class="toolbar">
-        <input id="kline-code" type="text" value="sz002555" placeholder="股票代码">
-        <button id="kline-btn" class="btn ghost">绘制</button>
-      </div>
-      <div id="chart" class="chart"><span class="dim">点击「绘制」查看走势</span></div>
     </section>
 
     <!-- 统计 -->
@@ -442,213 +471,282 @@
 
     <!-- 设置与运维 -->
     <section id="panel-settings" class="panel hidden">
-      <div class="section-head"><h2>定时任务健康</h2><span id="ops-health-time" class="dim"></span></div>
-      <div class="table-wrap"><table id="ops-tasks">
-        <thead><tr><th>任务</th><th>上次状态</th><th>运行模式</th><th>上次运行</th><th>下次运行</th></tr></thead>
-        <tbody></tbody></table></div>
-
-      <div class="section-head"><h2>近期日志摘要</h2><span class="dim">按日志类型读取最新一份的错误/告警数，支持在线查看末尾</span></div>
-      <div class="table-wrap"><table id="ops-logs">
-        <thead><tr><th>模块</th><th>最新文件</th><th>更新时间</th><th class="num">错误</th><th class="num">告警</th><th>最新摘要</th><th>操作</th></tr></thead>
-        <tbody></tbody></table></div>
-      <div id="ops-log-viewer" class="result-box ops-log-viewer hidden">
-        <div class="ops-log-head">
-          <strong id="ops-log-title">日志末尾</strong>
-          <button id="ops-log-close" type="button" class="btn ghost">关闭</button>
+      <div class="page-head">
+        <div>
+          <h2>设置与运维</h2>
+          <div class="page-head-sub">定时任务巡检、日志查看、本地存储清理与系统只读配置</div>
         </div>
-        <pre id="ops-log-content" class="ops-log-pre"></pre>
-      </div>
-
-      <div class="section-head"><h2>本地存储与运维任务台</h2><span class="dim">与 stock-ai gc / model-sync 同源 · 写操作均需勾选确认</span></div>
-      <div id="ops-storage-cards" class="cards small"></div>
-      <div id="ops-storage-hints" class="result-box dim"></div>
-      <div class="result-box">
-        <label class="confirm" data-gate="ops-gc-btn,ops-test-notify-btn,ops-backfill-btn,ops-sync-models-btn"><input id="ops-gc-confirm" type="checkbox"> 确认执行运维写操作（存储清理 / 测试推送 / 补跑摘选 / 增量补训模型）</label>
-        <div class="toolbar">
-          <button id="ops-gc-btn" class="btn primary">一键安全清理</button>
-          <button id="ops-test-notify-btn" class="btn ghost">发送测试推送</button>
-          <select id="ops-backfill-slot" class="mini-select" aria-label="补跑时段">
-            <option value="pm">收盘版 (pm 15:30)</option>
-            <option value="am">午盘版 (am 11:30)</option>
-          </select>
-          <button id="ops-backfill-btn" class="btn ghost">补跑每日摘选</button>
-          <button id="ops-sync-models-btn" class="btn ghost">增量补训模型</button>
-          <button id="ops-refresh-btn" class="btn ghost">刷新运维状态</button>
-        </div>
-        <div class="toolbar"><span id="ops-gc-hint" class="dim"></span></div>
-        <div id="ops-task-progress" class="scan-progress hidden">
-          <div class="scan-bar"><div id="ops-task-bar"></div></div>
-          <span id="ops-task-text" class="dim"></span>
+        <div class="page-head-actions">
+          <span id="ops-health-time" class="dim"></span>
+          <button id="ops-refresh-btn" class="btn ghost">↻ 刷新状态</button>
         </div>
       </div>
 
-      <div class="section-head"><h2>配置（只读）</h2><span class="dim">密钥不会显示明文，请用环境变量覆盖</span></div>
-      <div class="table-wrap"><table id="settings-list">
-        <thead><tr><th>配置项</th><th>当前值</th><th>环境变量</th><th>来源</th></tr></thead>
-        <tbody></tbody></table></div>
-      <div id="settings-note" class="result-box dim"></div>
+      <div class="subtabs" data-subtabs="settings" role="tablist">
+        <button type="button" class="subtab active" data-sub="ops" role="tab" aria-selected="true">定时与日志</button>
+        <button type="button" class="subtab" data-sub="maint" role="tab" aria-selected="false">存储与运维</button>
+        <button type="button" class="subtab" data-sub="config" role="tab" aria-selected="false">系统配置</button>
+      </div>
+
+      <div class="subpane" data-subpane-group="settings" data-subpane="ops">
+        <div class="section-head"><h3>定时任务健康</h3><span class="dim">Windows 计划任务运行态与无黑框检测</span></div>
+        <div class="table-wrap"><table id="ops-tasks">
+          <thead><tr><th>任务</th><th>上次状态</th><th>运行模式</th><th>上次运行</th><th>下次运行</th></tr></thead>
+          <tbody></tbody></table></div>
+
+        <div class="section-head"><h3>近期日志摘要</h3><span class="dim">按模块读取最新日志，点击「查看末尾」在线预览</span></div>
+        <div class="table-wrap"><table id="ops-logs">
+          <thead><tr><th>模块</th><th>最新文件</th><th>更新时间</th><th class="num">错误</th><th class="num">告警</th><th>最新摘要</th><th>操作</th></tr></thead>
+          <tbody></tbody></table></div>
+        <div id="ops-log-viewer" class="result-box ops-log-viewer hidden">
+          <div class="ops-log-head">
+            <strong id="ops-log-title">日志末尾</strong>
+            <button id="ops-log-close" type="button" class="btn ghost">关闭</button>
+          </div>
+          <pre id="ops-log-content" class="ops-log-pre"></pre>
+        </div>
+      </div>
+
+      <div class="subpane hidden" data-subpane-group="settings" data-subpane="maint">
+        <div class="section-head"><h3>本地存储与模型健康</h3><span class="dim">与 stock-ai gc / model-sync 同源</span></div>
+        <div id="ops-storage-cards" class="cards small"></div>
+        <div id="ops-storage-hints" class="result-box dim" style="margin-top:12px"></div>
+        <div class="result-box">
+          <label class="confirm" data-gate="ops-gc-btn,ops-test-notify-btn,ops-backfill-btn,ops-sync-models-btn"><input id="ops-gc-confirm" type="checkbox"> 确认执行运维写操作（存储清理 / 测试推送 / 补跑摘选 / 增量补训模型）</label>
+          <div class="toolbar">
+            <button id="ops-gc-btn" class="btn primary">一键安全清理</button>
+            <button id="ops-test-notify-btn" class="btn ghost">发送测试推送</button>
+            <select id="ops-backfill-slot" class="mini-select" aria-label="补跑时段">
+              <option value="pm">收盘版 (pm 15:30)</option>
+              <option value="am">午盘版 (am 11:30)</option>
+            </select>
+            <button id="ops-backfill-btn" class="btn ghost">补跑每日摘选</button>
+            <button id="ops-sync-models-btn" class="btn ghost">增量补训模型</button>
+          </div>
+          <div class="toolbar" style="margin-bottom:0"><span id="ops-gc-hint" class="dim"></span></div>
+          <div id="ops-task-progress" class="scan-progress hidden">
+            <div class="scan-bar"><div id="ops-task-bar"></div></div>
+            <span id="ops-task-text" class="dim"></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="subpane hidden" data-subpane-group="settings" data-subpane="config">
+        <div class="section-head"><h3>系统配置（只读）</h3><span class="dim">密钥已脱敏，请通过环境变量或 .env 覆盖</span></div>
+        <div class="table-wrap"><table id="settings-list">
+          <thead><tr><th>配置项</th><th>当前值</th><th>环境变量</th><th>来源</th></tr></thead>
+          <tbody></tbody></table></div>
+        <div id="settings-note" class="result-box dim" style="margin-top:12px"></div>
+      </div>
     </section>
 
     <!-- 5/5 策略跟踪与 9:00 操作台 -->
     <section id="panel-strategy" class="panel hidden">
-      <div class="section-head">
-        <h2>今日 9:00 策略操作台</h2>
-        <span id="ps-alert-meta" class="dim">5/5 全命中 · T+1 开盘买（高开 ≤ 阈值）/ T+2 开盘卖</span>
-      </div>
-      <div class="toolbar">
-        <button id="ps-refresh" class="btn ghost">刷新跟踪与清单</button>
-        <input id="ps-risk-codes" type="text" placeholder="排雷代码（留空=自动扫今日买入候选）">
-        <label class="toggle"><input id="ps-risk-llm" type="checkbox"> LLM 复核</label>
-        <button id="ps-risk-btn" class="btn ghost">🛡️ 一键排雷</button>
-        <span id="ps-alert-hint" class="dim"></span>
-      </div>
-      <div id="ps-regime-banner" class="regime-banner hidden"></div>
-      <div id="ps-risk-result" class="hidden"></div>
-      <div class="two-col">
+      <div class="page-head">
         <div>
-          <div class="section-head"><h3>🟢 今日买入清单</h3><span id="ps-buy-sub" class="dim"></span></div>
-          <div class="table-wrap"><table id="ps-buy-table">
-            <thead><tr><th>代码</th><th>名称</th><th class="num">昨收</th><th class="num">买入限价</th><th class="num">参考股数</th><th>排雷</th><th class="num">目标P75/止损</th><th>操作</th></tr></thead>
-            <tbody></tbody></table></div>
+          <h2>5/5 策略工作台</h2>
+          <div id="ps-alert-meta" class="page-head-sub">5/5 全命中 · T+1 开盘买（高开 ≤ 阈值）/ T+2 开盘卖</div>
         </div>
-        <div>
-          <div class="section-head"><h3>🔴 今日卖出清单</h3><span id="ps-sell-sub" class="dim"></span></div>
-          <div class="table-wrap"><table id="ps-sell-table">
-            <thead><tr><th>代码</th><th>名称</th><th class="num">昨买开盘</th><th class="num">昨收</th><th class="num">开盘挂单参考</th><th>操作</th></tr></thead>
-            <tbody></tbody></table></div>
-        </div>
-      </div>
-      <div id="ps-alert-notes" class="warnings"></div>
-      <div class="result-box">
-        <label class="confirm" data-gate="ps-draft-btn"><input id="ps-draft-confirm" type="checkbox"> 确认把今日 9:00 清单生成为 ManualBroker 人工核对挂单草稿（强制 dry-run，绝不自动实盘发单）</label>
-        <div class="toolbar">
-          <button id="ps-draft-btn" class="btn ghost">📝 生成人工挂单草稿</button>
-          <span id="ps-draft-hint" class="dim"></span>
+        <div class="page-head-actions">
+          <span id="ps-alert-hint" class="dim"></span>
+          <button id="ps-refresh" class="btn ghost">↻ 刷新数据</button>
         </div>
       </div>
 
-      <div class="section-head"><h2>🏁 多档策略 A/B 赛马榜</h2><span id="ps-race-meta" class="dim">每日 15:30 收盘版自动并行结算多套档位，沉淀样本外真金验证</span></div>
-      <div class="result-box">
-        <label class="confirm" data-gate="ps-race-settle-btn"><input id="ps-race-confirm" type="checkbox"> 确认一键并行结算全部赛马档位（default / ma20 / t3_sl5，幂等落盘）</label>
-        <div class="toolbar">
+      <div class="subtabs" data-subtabs="strategy" role="tablist">
+        <button type="button" class="subtab active" data-sub="today" role="tab" aria-selected="true">今日操作</button>
+        <button type="button" class="subtab" data-sub="race" role="tab" aria-selected="false">A/B 赛马榜</button>
+        <button type="button" class="subtab" data-sub="detail" role="tab" aria-selected="false">模拟盘与复盘</button>
+        <button type="button" class="subtab" data-sub="backtest" role="tab" aria-selected="false">回测对比</button>
+      </div>
+
+      <!-- 子标签 1：今日 9:00 操作（聚焦单屏决策，无双列挤压） -->
+      <div class="subpane" data-subpane-group="strategy" data-subpane="today">
+        <div id="ps-regime-banner" class="regime-banner hidden"></div>
+
+        <div class="section-head"><h3>🟢 今日买入清单</h3><span id="ps-buy-sub" class="dim"></span></div>
+        <div class="table-wrap"><table id="ps-buy-table">
+          <thead><tr><th>代码</th><th>名称</th><th class="num">昨收</th><th class="num">买入限价</th><th class="num">参考股数</th><th>排雷</th><th class="num">目标P75/止损</th><th>操作</th></tr></thead>
+          <tbody></tbody></table></div>
+
+        <div class="section-head"><h3>🔴 今日卖出清单</h3><span id="ps-sell-sub" class="dim"></span></div>
+        <div class="table-wrap"><table id="ps-sell-table">
+          <thead><tr><th>代码</th><th>名称</th><th class="num">昨买开盘</th><th class="num">昨收</th><th class="num">开盘挂单参考</th><th>操作</th></tr></thead>
+          <tbody></tbody></table></div>
+
+        <div id="ps-alert-notes" class="warnings"></div>
+
+        <details class="clean-fold">
+          <summary>🛡️ 自定义代码排雷 / LLM 深度复核<span class="dim">今日买入候选已默认完成规则排雷</span></summary>
+          <div class="fold-body">
+            <div class="toolbar">
+              <input id="ps-risk-codes" type="text" placeholder="留空=扫描今日买入候选，或输入代码如 600519,000001">
+              <label class="toggle"><input id="ps-risk-llm" type="checkbox"> 附带 LLM 复核</label>
+              <button id="ps-risk-btn" class="btn primary">开始排雷</button>
+            </div>
+            <div id="ps-risk-result" class="hidden"></div>
+          </div>
+        </details>
+
+        <details class="clean-fold">
+          <summary>📝 生成人工核对挂单草稿（dry-run）<span class="dim">仅输出 CSV/MD 草稿，绝不自动实盘发单</span></summary>
+          <div class="fold-body">
+            <div class="action-strip" style="margin-bottom:0">
+              <label class="confirm" data-gate="ps-draft-btn"><input id="ps-draft-confirm" type="checkbox"> 确认生成 ManualBroker 挂单草稿（强制 dry-run）</label>
+              <button id="ps-draft-btn" class="btn ghost">生成人工挂单草稿</button>
+              <span id="ps-draft-hint" class="dim"></span>
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <!-- 子标签 2：多档策略 A/B 赛马榜 -->
+      <div class="subpane hidden" data-subpane-group="strategy" data-subpane="race">
+        <div class="section-head"><h3>多档模拟盘净值收益率对比</h3><span id="ps-race-meta" class="dim">每日 15:30 收盘版自动并行结算，点击图例可单独显隐</span></div>
+        <div class="result-box">
+          <div id="ps-race-chart" class="chart"><span class="dim">暂无赛马曲线</span></div>
+        </div>
+        <div class="table-wrap"><table id="ps-race-table">
+          <thead><tr><th>排名</th><th>档位</th><th>策略口径</th><th class="num">最新权益</th><th class="num">累计收益</th><th class="num">最大回撤</th><th class="num">胜率</th><th class="num">成交</th><th class="num">待结算</th><th>操作</th></tr></thead>
+          <tbody></tbody></table></div>
+        <div class="action-strip" style="margin-top:14px">
+          <label class="confirm" data-gate="ps-race-settle-btn"><input id="ps-race-confirm" type="checkbox"> 确认一键并行结算全部赛马档位（default / ma20 / t3_sl5）</label>
           <button id="ps-race-settle-btn" class="btn primary">🏁 一键结算全部赛马档位</button>
           <span id="ps-race-hint" class="dim"></span>
         </div>
       </div>
-      <div class="result-box">
-        <h3>多档模拟盘净值收益率叠加曲线（点击图例单独显隐）</h3>
-        <div id="ps-race-chart" class="chart"><span class="dim">点击「一键结算全部赛马档位」初始化多档并行跟踪</span></div>
-      </div>
-      <div class="table-wrap"><table id="ps-race-table">
-        <thead><tr><th>排名</th><th>档位</th><th>策略口径</th><th class="num">最新权益</th><th class="num">累计收益</th><th class="num">最大回撤</th><th class="num">胜率</th><th class="num">成交</th><th class="num">待结算</th><th>操作</th></tr></thead>
-        <tbody></tbody></table></div>
 
-      <div class="section-head"><h2>模拟盘策略跟踪（单档明细）</h2><span id="ps-updated" class="dim"></span></div>
-      <div id="ps-cards" class="cards"></div>
-      <div class="result-box">
-        <label class="confirm" data-gate="ps-track-btn"><input id="ps-track-confirm" type="checkbox"> 确认执行模拟盘登记与到期结算（幂等，写入 pick_strategy_account.json）</label>
-        <div class="toolbar">
-          <label>配置档 <select id="ps-profile" class="mini-select"><option value="default">default</option></select></label>
+      <!-- 子标签 3：单档模拟盘明细 + 实盘偏差复盘 -->
+      <div class="subpane hidden" data-subpane-group="strategy" data-subpane="detail">
+        <div class="action-strip">
+          <label>当前档位 <select id="ps-profile" class="mini-select"><option value="default">default</option></select></label>
+          <span id="ps-updated" class="dim"></span>
+          <label class="confirm" data-gate="ps-track-btn" style="margin-left:auto"><input id="ps-track-confirm" type="checkbox"> 确认结算当前档位</label>
           <button id="ps-track-btn" class="btn primary">执行今日结算</button>
           <span id="ps-track-hint" class="dim"></span>
         </div>
-      </div>
-      <div class="result-box">
-        <h3>策略模拟盘权益曲线</h3>
-        <div id="ps-equity-chart" class="chart"><span class="dim">暂无已结算数据</span></div>
-      </div>
-
-      <div class="section-head"><h2>待结算信号</h2><span class="dim">已登记、等待卖出日收盘定稿</span></div>
-      <div class="table-wrap"><table id="ps-pending-table">
-        <thead><tr><th>信号日</th><th>买入日</th><th>卖出日</th><th class="num">标的数</th><th>股票列表</th></tr></thead>
-        <tbody></tbody></table></div>
-
-      <div class="section-head"><h2>历史成交明细</h2><span class="dim">按时间倒序（最近 100 笔）</span></div>
-      <div class="table-wrap"><table id="ps-trades-table">
-        <thead><tr><th>信号日</th><th>代码</th><th>名称</th><th class="num">信号收</th><th class="num">买开盘</th><th class="num">卖开盘</th><th class="num">高开%</th><th class="num">股数</th><th class="num">收益%</th><th class="num">盈亏</th></tr></thead>
-        <tbody></tbody></table></div>
-
-      <div class="section-head"><h2>实盘 vs 模拟盘执行偏差复盘</h2><span class="dim">自动匹配本地 trades 表，统计信号捕获率与开盘滑点</span></div>
-      <div id="ps-reconcile-cards" class="cards small"></div>
-      <div class="table-wrap"><table id="ps-reconcile-table">
-        <thead><tr><th>信号日</th><th>代码</th><th>名称</th><th class="num">模拟买</th><th class="num">实盘买</th><th class="num">买滑点</th><th class="num">模拟卖</th><th class="num">实盘卖</th><th class="num">卖滑点</th><th class="num">收益差</th><th>状态</th></tr></thead>
-        <tbody></tbody></table></div>
-
-      <div class="section-head"><h2>历史回测对照与多方案叠加对比</h2><span class="dim">基于 daily_picks 全量重放，支持持仓天数 / T+1 止盈止损 / 大盘均线过滤</span></div>
-      <div class="result-box" data-enter="ps-bt-run">
-        <div class="form-grid">
-          <label>信号时段<select id="ps-bt-slot"><option value="pm">收盘版 (pm 15:30)</option><option value="am">午盘版 (am 11:30)</option></select></label>
-          <label>高开上限 (%)<input id="ps-bt-gap" type="number" value="3.0" step="0.5" min="0" max="20"></label>
-          <label>持仓交易日数<input id="ps-bt-hold" type="number" value="1" min="1" max="20"></label>
-          <label>止损 (%) 留空关闭<input id="ps-bt-sl" type="number" step="0.5" min="0.5" max="30" placeholder="如 5"></label>
-          <label>止盈 (%) 留空关闭<input id="ps-bt-tp" type="number" step="0.5" min="0.5" max="50" placeholder="如 8"></label>
-          <label>大盘 MA 过滤<input id="ps-bt-ma" type="number" min="5" max="250" placeholder="如 20"></label>
-          <label>弱市仓位系数<input id="ps-bt-bear" type="number" value="0" step="0.1" min="0" max="1"></label>
-          <label>初始资金<input id="ps-bt-cash" type="number" value="100000" step="10000" min="1000"></label>
+        <div id="ps-cards" class="cards"></div>
+        <div class="result-box" style="margin-top:14px">
+          <h3>权益曲线</h3>
+          <div id="ps-equity-chart" class="chart"><span class="dim">暂无已结算数据</span></div>
         </div>
-        <label class="toggle block"><input id="ps-bt-full" type="checkbox" checked> 仅跟踪 5/5 全命中</label>
-        <div class="toolbar">
-          <button id="ps-bt-run" class="btn primary">运行单方案回测</button>
-          <button id="ps-bt-compare" class="btn ghost">📊 一键多方案对比</button>
-          <span id="ps-bt-hint" class="dim"></span>
-        </div>
+
+        <details class="clean-fold" open>
+          <summary>待结算信号与历史成交明细<span class="dim">按时间倒序（最近 100 笔）</span></summary>
+          <div class="fold-body">
+            <div class="section-head"><h3>待结算信号</h3><span class="dim">已登记、等待卖出日收盘定稿</span></div>
+            <div class="table-wrap"><table id="ps-pending-table">
+              <thead><tr><th>信号日</th><th>买入日</th><th>卖出日</th><th class="num">标的数</th><th>股票列表</th></tr></thead>
+              <tbody></tbody></table></div>
+
+            <div class="section-head"><h3>历史成交明细</h3></div>
+            <div class="table-wrap"><table id="ps-trades-table">
+              <thead><tr><th>信号日</th><th>代码</th><th>名称</th><th class="num">信号收</th><th class="num">买开盘</th><th class="num">卖开盘</th><th class="num">高开%</th><th class="num">股数</th><th class="num">收益%</th><th class="num">盈亏</th></tr></thead>
+              <tbody></tbody></table></div>
+          </div>
+        </details>
+
+        <details class="clean-fold">
+          <summary>实盘 vs 模拟盘执行偏差复盘<span class="dim">自动匹配本地 trades 表，统计信号捕获率与开盘滑点</span></summary>
+          <div class="fold-body">
+            <div id="ps-reconcile-cards" class="cards small" style="margin-bottom:12px"></div>
+            <div class="table-wrap"><table id="ps-reconcile-table">
+              <thead><tr><th>信号日</th><th>代码</th><th>名称</th><th class="num">模拟买</th><th class="num">实盘买</th><th class="num">买滑点</th><th class="num">模拟卖</th><th class="num">实盘卖</th><th class="num">卖滑点</th><th class="num">收益差</th><th>状态</th></tr></thead>
+              <tbody></tbody></table></div>
+          </div>
+        </details>
       </div>
-      <div id="ps-bt-result"></div>
-      <div id="ps-compare-result"></div>
+
+      <!-- 子标签 4：多参数历史回测与多方案叠加对比 -->
+      <div class="subpane hidden" data-subpane-group="strategy" data-subpane="backtest">
+        <div class="result-box" data-enter="ps-bt-run">
+          <div class="form-grid">
+            <label>信号时段<select id="ps-bt-slot"><option value="pm">收盘版 (pm 15:30)</option><option value="am">午盘版 (am 11:30)</option></select></label>
+            <label>高开上限 (%)<input id="ps-bt-gap" type="number" value="3.0" step="0.5" min="0" max="20"></label>
+            <label>持仓交易日数<input id="ps-bt-hold" type="number" value="1" min="1" max="20"></label>
+            <label>止损 (%) 留空关闭<input id="ps-bt-sl" type="number" step="0.5" min="0.5" max="30" placeholder="如 5"></label>
+            <label>止盈 (%) 留空关闭<input id="ps-bt-tp" type="number" step="0.5" min="0.5" max="50" placeholder="如 8"></label>
+            <label>大盘 MA 过滤<input id="ps-bt-ma" type="number" min="5" max="250" placeholder="如 20"></label>
+            <label>弱市仓位系数<input id="ps-bt-bear" type="number" value="0" step="0.1" min="0" max="1"></label>
+            <label>初始资金<input id="ps-bt-cash" type="number" value="100000" step="10000" min="1000"></label>
+          </div>
+          <label class="toggle block"><input id="ps-bt-full" type="checkbox" checked> 仅跟踪 5/5 全命中</label>
+          <div class="toolbar" style="margin-bottom:0">
+            <button id="ps-bt-run" class="btn primary">运行单方案回测</button>
+            <button id="ps-bt-compare" class="btn ghost">📊 一键多方案对比</button>
+            <span id="ps-bt-hint" class="dim"></span>
+          </div>
+        </div>
+        <div id="ps-bt-result"></div>
+        <div id="ps-compare-result"></div>
+      </div>
     </section>
 
     <!-- 市场摘选 -->
     <section id="panel-scan" class="panel hidden">
-      <div class="section-head"><h2>全市场摘选</h2>
-        <span class="dim">批量行情预筛 → 条件评估 → 按命中条件数排序</span></div>
-
-      <div class="result-box">
-        <div class="form-grid">
-          <label>股票池<select id="scan-pool">
-            <option value="watchlist">我的自选</option>
-            <option value="all_a">全 A 股</option>
-            <option value="portfolio">当前持仓</option>
-          </select></label>
-          <label>展示 Top N<input id="scan-top" type="number" value="20" min="1" max="100"></label>
-        </div>
-        <label class="toggle block"><input id="scan-exclude-star" type="checkbox">
-          跳过科创板（688 / 689）</label>
-        <label class="confirm"><input id="scan-confirm" type="checkbox">
-          确认执行扫描（全 A 股可能需要几分钟）</label>
-        <div class="toolbar">
-          <button id="scan-start" class="btn primary">开始扫描</button>
-          <button id="scan-cancel" class="btn ghost danger" disabled>取消</button>
-          <span id="scan-hint" class="dim"></span>
-        </div>
-        <div id="scan-progress" class="scan-progress hidden">
-          <div class="scan-bar"><div id="scan-bar-fill"></div></div>
-          <span id="scan-progress-text" class="dim"></span>
+      <div class="page-head">
+        <div>
+          <h2>市场摘选</h2>
+          <div class="page-head-sub">每日 11:30 / 15:30 全 A Top5 自动复盘与手动条件扫描</div>
         </div>
       </div>
 
-      <div id="scan-cards" class="cards"></div>
-      <div class="section-head"><h2>命中清单</h2>
-        <span id="scan-result-time" class="dim"></span></div>
-      <div class="table-wrap"><table id="scan-hits">
-        <thead><tr><th>代码</th><th>名称</th><th class="num">现价</th>
-          <th class="num">命中</th><th>命中条件</th><th>操作</th></tr></thead>
-        <tbody></tbody></table></div>
+      <div class="subtabs" data-subtabs="scan" role="tablist">
+        <button type="button" class="subtab active" data-sub="daily" role="tab" aria-selected="true">每日 Top5 复盘</button>
+        <button type="button" class="subtab" data-sub="manual" role="tab" aria-selected="false">手动全市场扫描</button>
+      </div>
 
-      <div class="section-head"><h2>历史扫描</h2>
-        <span class="dim">点击「查看」回看当次结果</span></div>
-      <div class="table-wrap"><table id="scan-history">
-        <thead><tr><th>#</th><th>日期</th><th>池</th><th class="num">候选</th>
-          <th class="num">命中</th><th class="num">耗时(s)</th><th>操作</th></tr></thead>
-        <tbody></tbody></table></div>
+      <div class="subpane" data-subpane-group="scan" data-subpane="daily">
+        <div class="section-head"><h3>每日摘选 Top5 复盘</h3>
+          <span class="dim">剔除科创/创业板 · 11:30 午盘与 15:30 收盘双时段并存</span></div>
+        <div class="table-wrap"><table id="daily-pick-history">
+          <thead><tr><th>摘选日</th><th>时段</th><th>复盘日</th><th class="num">Top</th>
+            <th class="num">当日收盘</th><th class="num">平均开盘</th><th class="num">平均收盘</th>
+            <th class="num">上涨</th><th class="num">胜率</th><th>操作</th></tr></thead>
+          <tbody></tbody></table></div>
+        <div id="daily-pick-detail"></div>
+      </div>
 
-      <div class="section-head"><h2>每日摘选 Top5 复盘</h2>
-        <span class="dim">剔除科创/创业板 · 11:30 午盘（快照价 → 当日收盘/次日开盘/次日收盘）与 15:30 收盘（收盘价 → 次日开盘/收盘）并存</span></div>
-      <div class="table-wrap"><table id="daily-pick-history">
-        <thead><tr><th>摘选日</th><th>时段</th><th>复盘日</th><th class="num">Top</th>
-          <th class="num">当日收盘</th><th class="num">平均开盘</th><th class="num">平均收盘</th>
-          <th class="num">上涨</th><th class="num">胜率</th><th>操作</th></tr></thead>
-        <tbody></tbody></table></div>
-      <div id="daily-pick-detail"></div>
+      <div class="subpane hidden" data-subpane-group="scan" data-subpane="manual">
+        <div class="result-box">
+          <div class="form-grid">
+            <label>股票池<select id="scan-pool">
+              <option value="watchlist">我的自选</option>
+              <option value="all_a">全 A 股</option>
+              <option value="portfolio">当前持仓</option>
+            </select></label>
+            <label>展示 Top N<input id="scan-top" type="number" value="20" min="1" max="100"></label>
+          </div>
+          <label class="toggle block"><input id="scan-exclude-star" type="checkbox">
+            跳过科创板（688 / 689）</label>
+          <div class="action-strip" style="margin-bottom:0">
+            <label class="confirm"><input id="scan-confirm" type="checkbox">
+              确认执行扫描（全 A 股可能需要几分钟）</label>
+            <button id="scan-start" class="btn primary">开始扫描</button>
+            <button id="scan-cancel" class="btn ghost danger" disabled>取消</button>
+            <span id="scan-hint" class="dim"></span>
+          </div>
+          <div id="scan-progress" class="scan-progress hidden">
+            <div class="scan-bar"><div id="scan-bar-fill"></div></div>
+            <span id="scan-progress-text" class="dim"></span>
+          </div>
+        </div>
+
+        <div id="scan-cards" class="cards"></div>
+        <div class="section-head"><h3>命中清单</h3>
+          <span id="scan-result-time" class="dim"></span></div>
+        <div class="table-wrap"><table id="scan-hits">
+          <thead><tr><th>代码</th><th>名称</th><th class="num">现价</th>
+            <th class="num">命中</th><th>命中条件</th><th>操作</th></tr></thead>
+          <tbody></tbody></table></div>
+
+        <div class="section-head"><h3>历史扫描</h3>
+          <span class="dim">点击「查看」回看当次结果</span></div>
+        <div class="table-wrap"><table id="scan-history">
+          <thead><tr><th>#</th><th>日期</th><th>池</th><th class="num">候选</th>
+            <th class="num">命中</th><th class="num">耗时(s)</th><th>操作</th></tr></thead>
+          <tbody></tbody></table></div>
+      </div>
     </section>
 
     <!-- 报告 -->

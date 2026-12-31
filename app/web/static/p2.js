@@ -419,6 +419,7 @@ async function loadWatchlistQuotes() {
       <td class="num">${finite(x.low)}</td>
       <td>${esc(x.note || '')}</td>
       <td><div class="row-actions">
+        <button class="btn ghost" data-wl="kline" data-code="${esc(x.code)}">K线</button>
         <button class="btn ghost" data-wl="note" data-code="${esc(x.code)}"
           data-note="${esc(x.note || '')}">改备注</button>
         <button class="btn ghost danger" data-wl="remove"
@@ -462,7 +463,13 @@ $('#wl-note-save').addEventListener('click', e => wlWrite(e.currentTarget, 'note
 $('#watchlist-quotes').querySelector('tbody').addEventListener('click', e => {
   const btn = e.target.closest('button[data-wl]');
   if (btn) {
-    if (btn.dataset.wl === 'note') {
+    if (btn.dataset.wl === 'kline') {
+      $('#kline-code').value = btn.dataset.code;
+      if (typeof ST2.goSubtab === 'function') ST2.goSubtab('market', 'kline');
+      if (typeof window.loadKline === 'function') window.loadKline();
+    } else if (btn.dataset.wl === 'note') {
+      const fold = $('#wl-fold');
+      if (fold) fold.open = true;
       $('#wl-code').value = btn.dataset.code;
       $('#wl-note').value = btn.dataset.note || '';
       $('#wl-note').focus();

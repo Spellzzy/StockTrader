@@ -866,6 +866,51 @@
     }
   }
 
+  /* ==================== 8. 页内分段子标签（渐进展开，减少单页堆叠） ==================== */
+  function goSubtab(group, key, persist = true) {
+    if (!group || !key) return;
+    const bar = document.querySelector(`.subtabs[data-subtabs="${group}"]`);
+    if (bar && bar.querySelectorAll) {
+      bar.querySelectorAll('.subtab[data-sub]').forEach(btn => {
+        const on = btn.dataset.sub === key;
+        btn.classList.toggle('active', on);
+        if (btn.setAttribute) btn.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+    }
+    document.querySelectorAll(`.subpane[data-subpane-group="${group}"]`).forEach(pane => {
+      pane.classList.toggle('hidden', pane.dataset.subpane !== key);
+    });
+    if (persist) {
+      try { LS.setItem('st.subtab.' + group, key); } catch (e) { /* ignore */ }
+    }
+  }
+  ST.goSubtab = goSubtab;
+
+  function initSubtabs() {
+    document.querySelectorAll('.subtabs[data-subtabs]').forEach(bar => {
+      const group = bar.dataset && bar.dataset.subtabs;
+      if (!group) return;
+      const btns = Array.from(bar.querySelectorAll('.subtab[data-sub]'));
+      if (!btns.length) return;
+      btns.forEach(btn => {
+        btn.addEventListener('click', () => goSubtab(group, btn.dataset.sub, true));
+      });
+      let saved = null;
+      try { saved = LS.getItem('st.subtab.' + group); } catch (e) { /* ignore */ }
+      const valid = saved && btns.some(b => b.dataset.sub === saved);
+      const fallback = (btns.find(b => b.classList.contains('active')) || btns[0]).dataset.sub;
+      goSubtab(group, valid ? saved : fallback, false);
+    });
+
+    // 点外部自动收起顶栏「偏好」下拉卡片
+    document.addEventListener('click', e => {
+      const prefs = $('topbar-prefs');
+      if (!prefs || !prefs.open) return;
+      const inside = e.target && e.target.closest && e.target.closest('#topbar-prefs');
+      if (!inside) prefs.open = false;
+    });
+  }
+
   document.querySelectorAll('.tab').forEach(btn => btn.addEventListener('click', () => {
     try { LS.setItem('st.tab', btn.dataset.tab); } catch (e) { /* ignore */ }
     markActiveGroup();
@@ -873,6 +918,7 @@
   }));
   function initAfterDom() {
     mountPickers();
+    initSubtabs();
     let saved = null, compact = false;
     try {
       saved = LS.getItem('st.tab');
